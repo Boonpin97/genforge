@@ -1,3 +1,5 @@
+import { lookup } from "node:dns/promises";
+import { BlockList, isIP } from "node:net";
 import { customApiFor, readConfig } from "./config";
 import { ApiErrorLike } from "./errors";
 import { fillUrl, getPath, renderBody } from "./custom-api-shared";
@@ -29,6 +31,33 @@ function headersFor(api: CustomApi, json: boolean): Record<string, string> {
   if (json) h["Content-Type"] = "application/json";
   if (api.apiKey && api.authHeader) h[api.authHeader] = `${api.authPrefix}${api.apiKey}`;
   return h;
+}
+
+const PRIVATE = (() => {
+  const list = new BlockList();
+  for (const [net, bits] of [
+    ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16],
+    ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15], ["224.0.0.0", 3],
+  ] as const)
+    list.addSubnet(net, bits, "ipv4");
+  for (const [net, bits] of [
+    ["::", 127], ["64:ff9b::", 96], ["64:ff9b:1::", 48], ["2002::", 16],
+    ["fc00::", 7], ["fe80::", 10], ["ff00::", 8],
+  ] as const)
+    list.addSubnet(net, bits, "ipv6");
+  return list;
+})();
+
+async function isPrivateHost(hostname: string): Promise<boolean> {
+  const host = hostname.replace(/^[|]$/g, "").toLowerCase();
+  if (host === "localhost" || host.endsWith(".localhost")) return true;
+  let addrs: { address: string; family: number }[];
+  try {
+    addrs = isIP(host) ? [{ address: host, family: isIP(host) }] : await lookup(host, { all: true, verbatim: true });
+  } catch {
+    return true;
+  }
+  return addrs.length === 0 || addrs.some((a) => PRIVATE.check(a.address, a.family === 6 ? "ipv6" : "ipv4"));
 }
 
 function urlFor(api: CustomApi, path: string): string {
@@ -152,9 +181,21 @@ export async function pollCustom(entry: ModelEntry, pollUrl: string): Promise<Cu
   const api = await apiFor(entry);
   const t = entry.api!.template;
   let sameOrigin = false;
+  let allowed = false;
   try {
-    sameOrigin = new URL(pollUrl).origin === new URL(api.baseUrl).origin;
+    const target = new URL(pollUrl);
+    const base = new URL(api.baseUrl);
+    sameOrigin = target.origin === base.origin;
+    allowed =
+      sameOrigin ||
+      ((target.protocol === "https:" || target.protocol === "http:") &&
+        ((await isPrivateHost(base.hostname)) || !(await isPrivateHost(target.hostname))));
   } catch {}
+  if (!allowed)
+    return {
+      status: "failed",
+      error: { code: "InvalidPollUrl", message: "The API gave a poll URL on a local or private address, which is not allowed." },
+    };
   const headers = sameOrigin ? headersFor(api, false) : {};
   const res = await send(pollUrl, { method: "GET", headers });
   if (res.status === 429 || res.status >= 500) return { status: "running" };
