@@ -1,8 +1,47 @@
 export type ModelKind = "video" | "image" | "text";
 
-export type ModelProvider = "alibaba" | "openrouter" | "tokenplan";
+export type ModelProvider = "alibaba" | "openrouter" | "tokenplan" | "custom";
 
 export type ProviderId = "dashscope" | "openrouter" | "tokenplan";
+
+export type ServiceId = ProviderId | "custom";
+
+export type ApiTemplate = {
+  method: "POST" | "GET" | "PUT";
+  path: string;
+  body: string;
+  mode: "sync" | "async";
+  resultPath: string;
+  resultIsBase64: boolean;
+  textPath: string;
+  taskIdPath: string;
+  pollUrl: string;
+  pollUrlPath: string;
+  statusPath: string;
+  doneValues: string[];
+  failedValues: string[];
+  errorPath: string;
+  costPath: string;
+};
+
+export type ModelApi = { customApi: string; template: ApiTemplate };
+
+export type CustomApi = {
+  id: string;
+  label: string;
+  baseUrl: string;
+  apiKey: string;
+  authHeader: string;
+  authPrefix: string;
+  headers: Record<string, string>;
+};
+
+export type PublicCustomApi = Omit<CustomApi, "apiKey"> & {
+  hasKey: boolean;
+  last4: string | null;
+};
+
+export type DefaultModels = { video: string; image: string };
 
 export type FrameType = "first_frame" | "last_frame";
 
@@ -85,6 +124,7 @@ type Base = {
   notes?: string;
   deprecated?: boolean;
   custom?: boolean;
+  api?: ModelApi;
 };
 
 export type VideoModel = Base & { kind: "video"; policy: VideoPolicy };
@@ -99,7 +139,9 @@ export type ProviderConfig = { apiKey: string; baseUrl: string };
 export type GenforgeConfig = {
   version: 2;
   providers: Record<ProviderId, ProviderConfig>;
+  customApis: CustomApi[];
   roles: Roles;
+  defaults: DefaultModels;
   models: ModelEntry[];
 };
 
@@ -110,13 +152,15 @@ export type PublicProvider = {
 };
 
 export type PublicModel = ModelEntry & {
-  resolvedProvider: ProviderId;
+  resolvedProvider: ServiceId;
   available: boolean;
 };
 
 export type PublicConfig = {
   providers: Record<ProviderId, PublicProvider>;
+  customApis: PublicCustomApi[];
   roles: Roles;
+  defaults: DefaultModels;
   models: PublicModel[];
 };
 
@@ -132,7 +176,8 @@ export const DEFAULT_BASE_URLS: Record<ProviderId, string> = {
   tokenplan: "https://token-plan.ap-southeast-1.maas.aliyuncs.com",
 };
 
-export function resolveProvider(m: Pick<ModelEntry, "provider">): ProviderId {
+export function resolveProvider(m: Pick<ModelEntry, "provider">): ServiceId {
+  if (m.provider === "custom") return "custom";
   if (m.provider === "openrouter") return "openrouter";
   if (m.provider === "tokenplan") return "tokenplan";
   return "dashscope";
@@ -354,7 +399,87 @@ function wan(id: string, label: string, pricing: ModelPricing): VideoModel {
   };
 }
 
-const HH_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4", "4:5", "5:4", "9:21", "21:9"];
+function happyWan(
+  id: string,
+  label: string,
+  provider: "alibaba" | "tokenplan",
+  pricing: ModelPricing,
+  notes: string,
+  extra: Partial<Base> = {}
+): VideoModel {
+  const tokenPlan = provider === "tokenplan";
+  return {
+    id,
+    label,
+    kind: "video",
+    provider,
+    enabled: true,
+    policy: {
+      durations: { min: 2, max: 45 },
+      longestDurationOnly: [],
+      firstFrameRequired: false,
+      maxPromptChars: 25000,
+      smartDuration: true,
+      resolutions: ["480P", "720P", "1080P"],
+      ratios: WAN_RATIOS,
+      audio: true,
+      frames: ["first_frame", "last_frame"],
+      refs: {
+        minImages: 0,
+        maxImages: 50,
+        maxVideos: tokenPlan ? 0 : 10,
+        maxVideoTotalSec: tokenPlan ? 0 : 45,
+        maxAudio: tokenPlan ? 0 : 10,
+        maxAudioSec: tokenPlan ? 0 : 45,
+        maxImageMB: 30,
+        minImageSide: 240,
+        maxImageSide: 8000,
+        maxImageAspect: 8,
+        minClipSec: 2,
+        maxVideoMB: tokenPlan ? 0 : 200,
+        maxAudioMB: tokenPlan ? 0 : 15,
+        videoCountsTowardDuration: false,
+        totalBudgetSec: 0,
+        framesExclusiveWithRefs: true,
+      },
+      watermark: true,
+      seed: false,
+    },
+    pricing,
+    notes,
+    ...extra,
+  };
+}
+
+const HAPPYWAN_NOTE =
+  "All-in-one reference video: text-to-video, first and/or last frame, and reference-to-video, 2–45s or smart duration, audio on by default (same price with or without it). Up to 50 reference images (240–8000px per side, up to 8:1, 30MB — rescaled at submit); frames cannot be mixed with reference media. Prompts up to 25,000 characters. There is no seed or prompt rewriting upstream, so Seed and Retry on fail are not offered.";
+
+export function isHappyWan(upstreamId: string): boolean {
+  return upstreamId.startsWith("happywan");
+}
+
+export const HAPPYHORSE_EDIT_ID = "happyhorse-1.0-video-edit";
+
+export type EditStyle = "wan" | "happywan" | "happyhorse";
+
+export function editStyle(m: ModelEntry | undefined | null): EditStyle | null {
+  if (!m || m.kind !== "video" || m.provider === "custom" || m.provider === "openrouter")
+    return null;
+  const id = upstreamModelId(m);
+  if (id === HAPPYHORSE_EDIT_ID) return "happyhorse";
+  if (m.policy.refs.maxVideos <= 0) return null;
+  if (isHappyWan(id)) return "happywan";
+  if (id.startsWith("wan3.0-video")) return "wan";
+  return null;
+}
+
+export function editSourceLimits(style: EditStyle): { min: number; max: number; used?: number } {
+  if (style === "happyhorse") return { min: 3, max: 60, used: 15 };
+  if (style === "happywan") return { min: 2, max: 45 };
+  return { min: 1, max: 15 };
+}
+
+const HH_RATIOS =["16:9", "9:16", "1:1", "4:3", "3:4", "4:5", "5:4", "9:21", "21:9"];
 
 const TP_CREDIT_NOTE =
   "Runs on the Token Plan subscription and bills Credits, not dollars — the USD figures here are Singapore pay-as-you-go equivalents.";
@@ -476,6 +601,28 @@ export const DEFAULT_MODELS: ModelEntry[] = [
   wan("wan3.0-video-prime", "Wan 3.0 Prime", {
     perSecond: { "480P": 0.068, "720P": 0.14, "1080P": 0.28 },
   }),
+  happyWan(
+    "happywan",
+    "HappyWan",
+    "alibaba",
+    { perSecond: { "480P": 0.05, "720P": 0.1, "1080P": 0.2 } },
+    `${HAPPYWAN_NOTE} Reference video and audio: up to 10 clips each, 2–45s per clip and 45s combined; they do not shorten the output. Upstream also bills input video seconds at the same rate, which this estimate leaves out.`
+  ),
+  happyWan(
+    "happywan-prime",
+    "HappyWan Prime",
+    "alibaba",
+    { perSecond: { "480P": 0.068, "720P": 0.14, "1080P": 0.28 } },
+    `The faster HappyWan with the same capabilities, at a higher price. ${HAPPYWAN_NOTE} Reference video and audio: up to 10 clips each, 2–45s per clip and 45s combined; they do not shorten the output. Upstream also bills input video seconds, which this estimate leaves out.`
+  ),
+  happyWan(
+    "happywan-tokenplan",
+    "HappyWan (Token Plan)",
+    "tokenplan",
+    { perSecond: { "480P": 0.05, "720P": 0.1, "1080P": 0.2 } },
+    `${HAPPYWAN_NOTE} Images only here: Token Plan takes media as URLs or Base64, not the temporary uploads GenForge uses for video and audio, so use the DashScope HappyWan for reference video or audio. ${TP_CREDIT_NOTE}`,
+    { upstreamId: "happywan" }
+  ),
   happyHorse(
     "happyhorse-1.1-t2v",
     "HappyHorse 1.1 (Token Plan)",
@@ -499,6 +646,47 @@ export const DEFAULT_MODELS: ModelEntry[] = [
     { ratios: HH_RATIOS, frames: [], refs: hhRefs(9, 400, 1) },
     "Reference-to-video with 1–9 images (shortest side at least 400px, ratio between 1:2.5 and 2.5:1, up to 20MB each — smaller images are upscaled automatically at submit), bound in the prompt as [Image 1], [Image 2]… exactly like the character chips do. Reference images never shorten the output — HappyHorse has no reference-video budget. Upstream adds a Happy Horse watermark unless it is turned off."
   ),
+  {
+    id: HAPPYHORSE_EDIT_ID,
+    label: "HappyHorse 1.0 Video Edit",
+    kind: "video",
+    provider: "alibaba",
+    enabled: true,
+    policy: {
+      durations: { min: 3, max: 15 },
+      longestDurationOnly: [],
+      firstFrameRequired: false,
+      maxPromptChars: 5000,
+      smartDuration: false,
+      resolutions: ["720P", "1080P"],
+      ratios: ["adaptive"],
+      audio: false,
+      frames: [],
+      refs: {
+        minImages: 0,
+        maxImages: 5,
+        maxVideos: 1,
+        maxVideoTotalSec: 60,
+        maxAudio: 0,
+        maxAudioSec: 0,
+        maxImageMB: 20,
+        minImageSide: 300,
+        maxImageSide: 0,
+        maxImageAspect: 2.5,
+        minClipSec: 3,
+        maxVideoMB: 100,
+        maxAudioMB: 0,
+        videoCountsTowardDuration: false,
+        totalBudgetSec: 0,
+        framesExclusiveWithRefs: true,
+      },
+      watermark: true,
+      seed: true,
+    },
+    pricing: { perSecond: { "720P": 0.14, "1080P": 0.24 } },
+    notes:
+      "Edit-only: one source video (3–60s, MP4 or MOV, short side at least 360px, between 1:2.5 and 2.5:1, up to 100MB) plus up to 5 reference images (at least 300px, between 1:2.5 and 2.5:1, up to 20MB). Only the first 15 seconds of the source are used, and the output matches that length. No aspect ratio or duration setting; choose whether to keep the source audio. Upstream adds a Happy Horse watermark unless it is turned off, and also bills the input video seconds, which this estimate leaves out. Prompts up to 5,000 characters.",
+  },
   orVideo(
     "alibaba/happyhorse-1.1",
     "HappyHorse 1.1",
@@ -885,6 +1073,11 @@ export const DEFAULT_ROLES: Roles = {
   appearance: "qwen3.8-flash",
 };
 
+export const DEFAULT_DEFAULTS: DefaultModels = {
+  video: "wan3.0-video",
+  image: "qwen-image-3.0",
+};
+
 export function defaultConfig(): GenforgeConfig {
   return {
     version: 2,
@@ -893,7 +1086,9 @@ export function defaultConfig(): GenforgeConfig {
       openrouter: { apiKey: "", baseUrl: DEFAULT_BASE_URLS.openrouter },
       tokenplan: { apiKey: "", baseUrl: DEFAULT_BASE_URLS.tokenplan },
     },
+    customApis: [],
     roles: { ...DEFAULT_ROLES },
+    defaults: { ...DEFAULT_DEFAULTS },
     models: DEFAULT_MODELS.map((m) => structuredClone(m)),
   };
 }
@@ -907,9 +1102,14 @@ export function orderedResolution(list: string[], current: string): string {
   return hit ?? list[0] ?? current;
 }
 
-export function blankModel(kind: ModelKind, id: string, label?: string): ModelEntry {
-  const provider: ModelProvider = isOpenRouterId(id) ? "openrouter" : "alibaba";
-  const base = { id, label: label || id, provider, enabled: false, custom: true };
+export function blankModel(
+  kind: ModelKind,
+  id: string,
+  label?: string,
+  api?: ModelApi
+): ModelEntry {
+  const provider: ModelProvider = api ? "custom" : isOpenRouterId(id) ? "openrouter" : "alibaba";
+  const base = { id, label: label || id, provider, enabled: false, custom: true, ...(api ? { api } : {}) };
   if (kind === "video")
     return {
       ...base,

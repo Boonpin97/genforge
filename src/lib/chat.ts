@@ -1,6 +1,7 @@
 import { modelProvider, providerSettings, readConfig } from "./config";
 import { dashscope, extractError, friendlyError, tokenplan } from "./dashscope";
 import { openrouter } from "./openrouter";
+import { callCustom } from "./custom-api";
 import { upstreamModelId, type ModelEntry } from "./model-catalog";
 import type { ApiError } from "./types";
 
@@ -33,6 +34,30 @@ export async function chat(
 ): Promise<ChatResult> {
   const c = await readConfig();
   const provider = modelProvider(c, model);
+  if (provider === "custom") {
+    const flat = messages.map((m) => ({
+      role: m.role,
+      content:
+        typeof m.content === "string"
+          ? m.content
+          : m.content.map((p) => (p.type === "text" ? p.text : "")).join("\n"),
+    }));
+    const r = await callCustom(model, {
+      messages: model.kind === "text" && model.policy.vision ? messages : flat,
+      prompt: flat.filter((m) => m.role === "user").map((m) => m.content).join("\n\n"),
+      system: flat.find((m) => m.role === "system")?.content,
+      max_tokens: Math.min(opts.maxTokens ?? 4000, model.kind === "text" ? model.policy.maxTokens : 4000),
+      temperature: opts.temperature ?? 0.7,
+    });
+    if (!r.ok) return { ok: false, status: r.status, error: r.error };
+    return {
+      ok: true,
+      text: (r.text ?? "").trim(),
+      usage: null,
+      cost: r.cost,
+      requestId: null,
+    };
+  }
   const json = {
     model: upstreamModelId(model),
     messages,

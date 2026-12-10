@@ -12,6 +12,7 @@ export async function GET() {
       configured: models.length > 0,
       openrouterConfigured: pub.providers.openrouter.hasKey,
       roles: pub.roles,
+      defaults: pub.defaults,
       models,
     });
   } catch (err) {

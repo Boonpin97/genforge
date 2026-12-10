@@ -3,13 +3,14 @@ import { hasOssMedia, type DashService } from "@/lib/dashscope";
 import { ApiErrorLike, errorStatus } from "@/lib/errors";
 import { requireModel } from "@/lib/config";
 import { checkVideo } from "@/lib/policy-check";
-import { upstreamModelId } from "@/lib/model-catalog";
+import { editStyle, isHappyWan, upstreamModelId } from "@/lib/model-catalog";
 import type { MediaPayload, MediaType } from "@/lib/types";
 import { retryRequest, sendVideo } from "@/lib/video-retry";
 
 export const maxDuration = 60;
 
 const REFERENCE_TYPES: MediaType[] = [
+  "video",
   "reference_image",
   "reference_video",
   "reference_audio",
@@ -24,6 +25,8 @@ type Body = {
   resolution?: string;
   ratio?: string;
   duration?: number;
+  taskType?: string;
+  keepAudio?: boolean;
   audio?: boolean;
   promptExtend?: boolean;
   watermark?: boolean;
@@ -77,14 +80,40 @@ export async function POST(req: NextRequest) {
     const provider: DashService =
       entry.provider === "tokenplan" ? "tokenplan" : "dashscope";
     const policy = entry.policy;
+    const style = editStyle(entry);
+    const isHH = style === "happyhorse";
+    const taskType = isHH
+      ? "edit"
+      : body.taskType === "edit" || body.taskType === "extend"
+        ? body.taskType
+        : null;
+    if (media.some((m) => m.type === "video") && !isHH)
+      throw new ApiErrorLike("BadRequest", `${entry.label} takes the clip as a reference video.`);
+    if (taskType) {
+      if (!style) throw new ApiErrorLike("BadRequest", `${entry.label} cannot edit or extend a video.`);
+      if (taskType === "extend" && style !== "happywan")
+        throw new ApiErrorLike("BadRequest", `${entry.label} cannot extend a video.`);
+      if (hasFrames)
+        throw new ApiErrorLike("BadRequest", "Edit and extend take a source video, not frames.");
+      const sourceType = isHH ? "video" : "reference_video";
+      if (media.filter((m) => m.type === sourceType).length !== 1)
+        throw new ApiErrorLike(
+          "BadRequest",
+          `${taskType === "edit" ? "Edit" : "Extend"} needs exactly one source video.`
+        );
+      if (isHH && media.some((m) => m.type === "reference_video" || m.type === "reference_audio"))
+        throw new ApiErrorLike("BadRequest", `${entry.label} takes one video plus reference images only.`);
+      body.ratio = "adaptive";
+      if (taskType === "edit") body.duration = -1;
+    }
     checkVideo(entry, {
       prompt,
-      duration: body.duration,
+      duration: isHH ? undefined : body.duration,
       resolution: body.resolution,
       ratio: body.ratio,
       media,
       refVideoSec: media
-        .filter((m) => m.type === "reference_video")
+        .filter((m) => m.type === "reference_video" || m.type === "video")
         .reduce((s, m) => s + (Number(m.durationSec) || 0), 0),
     });
 
@@ -97,18 +126,26 @@ export async function POST(req: NextRequest) {
     const parameters: Record<string, unknown> = {
       resolution: body.resolution || policy.resolutions[policy.resolutions.length - 1],
     };
+    if (isHH) {
+      parameters.watermark = policy.watermark && Boolean(body.watermark);
+      if (typeof body.seed === "number" && policy.seed) parameters.seed = body.seed;
+      parameters.audio_setting = body.keepAudio === false ? "auto" : "origin";
+    }
     const ratioFollowsInput =
       policy.ratios.length === 1 && policy.ratios[0] === "adaptive";
-    if (!ratioFollowsInput) parameters.ratio = body.ratio || policy.ratios[0];
-    if (entry.provider === "tokenplan") {
-      if (policy.watermark) parameters.watermark = Boolean(body.watermark);
-    } else {
-      parameters.prompt_extend = body.promptExtend === true;
-      parameters.watermark = policy.watermark && Boolean(body.watermark);
+    if (!isHH) {
+      if (!ratioFollowsInput) parameters.ratio = body.ratio || policy.ratios[0];
+      if (entry.provider === "tokenplan") {
+        if (policy.watermark) parameters.watermark = Boolean(body.watermark);
+      } else {
+        if (!isHappyWan(model)) parameters.prompt_extend = body.promptExtend === true;
+        parameters.watermark = policy.watermark && Boolean(body.watermark);
+      }
+      if (typeof body.duration === "number") parameters.duration = body.duration;
+      if (typeof body.audio === "boolean" && policy.audio) parameters.audio = body.audio;
+      if (typeof body.seed === "number" && policy.seed) parameters.seed = body.seed;
+      if (taskType && style === "happywan") parameters.reference_task_type = taskType;
     }
-    if (typeof body.duration === "number") parameters.duration = body.duration;
-    if (typeof body.audio === "boolean" && policy.audio) parameters.audio = body.audio;
-    if (typeof body.seed === "number" && policy.seed) parameters.seed = body.seed;
 
     const headers: Record<string, string> = {
       "X-DashScope-Async": "enable",

@@ -1,4 +1,5 @@
 export type MediaType =
+  | "video"
   | "reference_image"
   | "reference_video"
   | "reference_audio"
@@ -107,6 +108,8 @@ export function charAudioUrl(
   return `/api/characters/${c.id}/audio?v=${c.updatedAt ?? c.createdAt}`;
 }
 
+export type VideoTaskType = "edit" | "extend";
+
 export type VideoSettings = {
   kind: "video";
   prompt: string;
@@ -117,6 +120,8 @@ export type VideoSettings = {
   resolution: string;
   ratio: string;
   duration: number;
+  taskType?: VideoTaskType;
+  keepAudio?: boolean;
   audio: boolean;
   watermark: boolean;
   seed?: number;
@@ -237,7 +242,7 @@ export type AssetRefMeta = {
   characterId?: string;
 };
 
-export type PollProvider = "dashscope" | "qwencloud" | "tokenplan" | "openrouter";
+export type PollProvider = "dashscope" | "qwencloud" | "tokenplan" | "openrouter" | "custom";
 
 export type RetryAttempt = {
   seed: number;
@@ -313,6 +318,15 @@ export type TaskPollResponse = {
 
 export type RewriteJobStatus = "running" | "succeeded" | "failed";
 
+export type RewriteSettings = {
+  model?: string;
+  task?: string;
+  duration?: string;
+  ratio?: string;
+  resolution?: string;
+  audio?: string;
+};
+
 export type RewriteJob = {
   id: string;
   projectId: string | null;
@@ -322,7 +336,11 @@ export type RewriteJob = {
   sig: string;
   model: string;
   thinking?: boolean;
+  skill?: string;
+  settings?: RewriteSettings;
+  imageCount?: number;
   rewrote?: string;
+  notes?: string;
   error?: string;
   estimate?: number | null;
   createdAt: number;

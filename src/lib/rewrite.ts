@@ -1,4 +1,6 @@
-export const REWRITE_SYSTEM_PROMPT = `You are a request organizer for the wan3.0 reference-to-video (R2V) model. You reorganize the user's raw request and their attached material references into one clean, structured, directly submittable R2V request body. You only format and organize: never enrich the story, never add content the user did not provide, never call any generation API.
+import type { RewriteSettings } from "./types";
+
+export const REWRITE_SYSTEM_PROMPT =`You are a request organizer for the wan3.0 reference-to-video (R2V) model. You reorganize the user's raw request and their attached material references into one clean, structured, directly submittable R2V request body. You only format and organize: never enrich the story, never add content the user did not provide, never call any generation API.
 
 Output structure — five sections; keep only those the task needs:
 
@@ -45,10 +47,26 @@ The user message contains a MATERIALS INVENTORY (attached media in exact send or
 
 Before outputting, self-check: every entity from the user's text is present; each used material has exactly one declared role; no Audio N is referenced unless the inventory or the user's text names it; references are consolidated in [Core Task]; dialogue is verbatim with correct speaker and language; no API parameters leaked into the body; the output begins with [Core Task].`;
 
+const SETTING_LABELS: [keyof RewriteSettings, string][] = [
+  ["model", "Video model"],
+  ["task", "Task"],
+  ["duration", "Duration"],
+  ["ratio", "Aspect ratio"],
+  ["resolution", "Resolution"],
+  ["audio", "Audio track"],
+];
+
 export function buildRewriteUserPrompt(
   prompt: string,
-  inventory: string[]
+  inventory: string[],
+  settings?: RewriteSettings
 ): string {
   const lines = inventory.length ? inventory.join("\n") : "(no materials attached)";
-  return `MATERIALS INVENTORY (attached media in exact send order):\n${lines}\n\nUSER REQUEST:\n${prompt}`;
+  const set = settings
+    ? SETTING_LABELS.filter(([k]) => settings[k]).map(([k, l]) => `${l}: ${settings[k]}`)
+    : [];
+  const head = set.length
+    ? `GENERATION SETTINGS (set by the app — never write them into the body):\n${set.join("\n")}\n\n`
+    : "";
+  return `${head}MATERIALS INVENTORY (attached media in exact send order):\n${lines}\n\nUSER REQUEST:\n${prompt}`;
 }

@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ApiErrorLike, errorStatus } from "@/lib/errors";
-import { buildRewriteUserPrompt, REWRITE_SYSTEM_PROMPT } from "@/lib/rewrite";
-import { chat } from "@/lib/chat";
+import { buildRewriteUserPrompt } from "@/lib/rewrite";
+import { chat, type ChatContent } from "@/lib/chat";
+import {
+  rewriteSystemPrompt,
+  skillFor,
+  splitNotes,
+  type SkillId,
+} from "@/lib/skills";
 import { getModel, roleModel } from "@/lib/config";
 import { estimateText, priced } from "@/lib/estimate";
 import {
@@ -10,7 +16,7 @@ import {
   patchRewriteJob,
 } from "@/lib/rewrite-jobs";
 import { recordDirectorRun } from "@/lib/analytics";
-import type { RewriteJob } from "@/lib/types";
+import type { RewriteJob, RewriteSettings } from "@/lib/types";
 
 export const maxDuration = 120;
 
@@ -20,9 +26,55 @@ type Body = {
   sig?: unknown;
   thinking?: unknown;
   projectId?: string | null;
+  model?: unknown;
+  editing?: unknown;
+  settings?: unknown;
+  images?: unknown;
 };
 
-async function runRewrite(job: RewriteJob): Promise<void> {
+type RewriteImage = { label: string; url: string };
+
+const MAX_IMAGES = 10;
+const MAX_IMAGE_CHARS = 1_500_000;
+const SETTING_KEYS: (keyof RewriteSettings)[] = [
+  "model",
+  "task",
+  "duration",
+  "ratio",
+  "resolution",
+  "audio",
+];
+
+function readSettings(raw: unknown): RewriteSettings | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const out: RewriteSettings = {};
+  for (const k of SETTING_KEYS) {
+    const v = (raw as Record<string, unknown>)[k];
+    if (typeof v === "string" && v.trim()) out[k] = v.trim().slice(0, 120);
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+function readImages(raw: unknown): RewriteImage[] {
+  if (!Array.isArray(raw)) return [];
+  const out: RewriteImage[] = [];
+  for (const x of raw) {
+    if (!x || typeof x !== "object") continue;
+    const { label, url } = x as Record<string, unknown>;
+    if (
+      typeof label === "string" &&
+      label.trim() &&
+      typeof url === "string" &&
+      url.startsWith("data:image/") &&
+      url.length <= MAX_IMAGE_CHARS
+    )
+      out.push({ label: label.trim().slice(0, 80), url });
+    if (out.length >= MAX_IMAGES) break;
+  }
+  return out;
+}
+
+async function runRewrite(job: RewriteJob, images: RewriteImage[]): Promise<void> {
   try {
     const entry = await getModel(job.model);
     if (!entry || entry.kind !== "text") {
@@ -32,18 +84,28 @@ async function runRewrite(job: RewriteJob): Promise<void> {
       });
       return;
     }
+    const skill: SkillId = job.skill === "happywan" ? "happywan" : "wan3";
+    const system = await rewriteSystemPrompt(skill);
+    const text = buildRewriteUserPrompt(job.prompt, job.inventory, job.settings);
+    const seen = entry.policy.vision ? images : [];
+    const content: ChatContent = seen.length
+      ? [
+          { type: "text", text },
+          ...seen.flatMap((img) => [
+            { type: "text" as const, text: `${img.label}:` },
+            { type: "image_url" as const, image_url: { url: img.url } },
+          ]),
+        ]
+      : text;
     const res = await chat(
       entry,
       [
-        { role: "system", content: REWRITE_SYSTEM_PROMPT },
-        {
-          role: "user",
-          content: buildRewriteUserPrompt(job.prompt, job.inventory),
-        },
+        { role: "system", content: system.prompt },
+        { role: "user", content },
       ],
       {
         temperature: 0.4,
-        maxTokens: 4000,
+        maxTokens: system.fromSkill && skill === "happywan" ? 8000 : 4000,
         enableThinking: job.thinking,
       }
     );
@@ -53,7 +115,7 @@ async function runRewrite(job: RewriteJob): Promise<void> {
       return;
     }
 
-    const rewrote = res.text;
+    const { body: rewrote, notes } = splitNotes(res.text || "");
     if (!rewrote) {
       await patchRewriteJob(job.id, {
         status: "failed",
@@ -68,6 +130,8 @@ async function runRewrite(job: RewriteJob): Promise<void> {
     await patchRewriteJob(job.id, {
       status: "succeeded",
       rewrote,
+      notes: notes || undefined,
+      skill: system.fromSkill ? skill : "builtin",
       estimate,
     });
 
@@ -130,16 +194,25 @@ export async function POST(req: NextRequest) {
     throw err;
   }
 
+  const videoEntry =
+    typeof body.model === "string" ? await getModel(body.model) : undefined;
+  const images = readImages(body.images);
   const job = await createRewriteJob({
     prompt,
     inventory,
     sig: typeof body.sig === "string" ? body.sig : "",
     model,
     thinking: body.thinking === true,
+    skill:
+      body.editing === true
+        ? "happywan"
+        : skillFor(videoEntry?.kind === "video" ? videoEntry : undefined),
+    settings: readSettings(body.settings),
+    imageCount: images.length,
     projectId: typeof body.projectId === "string" ? body.projectId : null,
   });
 
-  void runRewrite(job);
+  void runRewrite(job, images);
 
   return NextResponse.json({ job }, { status: 202 });
 }

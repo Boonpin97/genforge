@@ -1,7 +1,7 @@
 import path from "path";
 import { randomUUID } from "crypto";
 import { readJsonArray, withFileLock, writeJsonAtomic } from "./json-file";
-import type { RewriteJob } from "./types";
+import type { RewriteJob, RewriteSettings } from "./types";
 
 const DATA_DIR = path.join(process.cwd(), "data", "rewrites");
 const INDEX_FILE = path.join(DATA_DIR, "index.json");
@@ -50,6 +50,9 @@ export async function createRewriteJob(input: {
   sig: string;
   model: string;
   thinking?: boolean;
+  skill?: string;
+  settings?: RewriteSettings;
+  imageCount?: number;
   projectId: string | null;
 }): Promise<RewriteJob> {
   return serialize(async () => {
@@ -63,6 +66,9 @@ export async function createRewriteJob(input: {
       sig: input.sig,
       model: input.model,
       thinking: input.thinking,
+      skill: input.skill,
+      settings: input.settings,
+      imageCount: input.imageCount,
       estimate: null,
       createdAt: now,
       updatedAt: now,

@@ -54,3 +54,7 @@ next-env.d.ts
 AGENTS.md
 CLAUDE.md
 .agents/skills/
+
+# prompt skills (third-party, no license) — Rewrite falls back to the built-in prompt without them
+video_skill/
+video_gen_SKILL.md

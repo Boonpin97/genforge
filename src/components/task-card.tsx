@@ -30,9 +30,11 @@ function refPreviews(task: TaskRecord): { refs: RefPreview[]; voices: string[] }
       }
       const raw = m.previewUrl || m.url;
       refs.push({
-        kind: m.type === "reference_video" ? "video" : "image",
+        kind: m.type === "reference_video" || m.type === "video" ? "video" : "image",
         url: PREVIEWABLE.test(raw) ? raw : "",
-        name: m.name || (m.type === "reference_video" ? "video" : "image"),
+        name:
+          m.name ||
+          (m.type === "video" ? "source video" : m.type === "reference_video" ? "video" : "image"),
       });
     }
   } else if (task.settings?.kind === "image") {
@@ -593,15 +595,19 @@ function RetryLog({
   );
 }
 
+export type EditVideoSource = { url: string; name: string };
+
 export default function TaskCard({
   task,
   onReuse,
+  onEditVideo,
   onStopRetry,
   projectId,
   onUploaded,
 }: {
   task: TaskRecord;
   onReuse?: (task: TaskRecord) => void;
+  onEditVideo?: (src: EditVideoSource) => void;
   onStopRetry?: (task: TaskRecord) => Promise<void>;
   projectId?: string | null;
   onUploaded?: () => void;
@@ -798,7 +804,26 @@ export default function TaskCard({
             url={task.videoUrl}
             projectId={projectId}
             onUploaded={onUploaded}
-            extraActions={reuseBtn}
+            extraActions={
+              <>
+                {onEditVideo && task.videoUrl && task.status === "succeeded" && (
+                  <Btn
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      onEditVideo({
+                        url: task.videoUrl!,
+                        name: `genforge-${task.id.slice(0, 8)}.mp4`,
+                      })
+                    }
+                    title="Open the Video tab in Edit video mode with this clip as the source"
+                  >
+                    Edit this video
+                  </Btn>
+                )}
+                {reuseBtn}
+              </>
+            }
           />
         )}
 

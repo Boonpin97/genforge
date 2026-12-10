@@ -17,6 +17,7 @@ import ProjectName from "./project-name";
 import DirectorPanel from "./director-panel";
 import AnalyticsPanel from "./analytics-panel";
 import AssetsGallery from "./assets-gallery";
+import type { EditVideoSource } from "./task-card";
 import UploadsGallery from "./uploads-gallery";
 import PromptsGallery from "./prompts-gallery";
 import { blobToDataUrl } from "./drop-zone";
@@ -129,7 +130,7 @@ function assetToTask(a: StoredAsset): TaskRecord {
 
 const MAX_POLL_MISSES = 30;
 const IMAGE_POLL_MS = 2000;
-const POLL_PROVIDERS: PollProvider[] = ["dashscope", "qwencloud", "tokenplan", "openrouter"];
+const POLL_PROVIDERS: PollProvider[] = ["dashscope", "qwencloud", "tokenplan", "openrouter", "custom"];
 
 type SubmitJson = {
   taskId?: string;
@@ -174,6 +175,14 @@ export default function Studio({
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [models, setModels] = useState<PublicModel[]>([]);
   const [roles, setRoles] = useState<Roles | null>(null);
+  const [defaults, setDefaults] = useState<{ video?: string; image?: string }>({});
+  const [videoEditSource, setVideoEditSource] = useState<
+    (EditVideoSource & { nonce: number }) | null
+  >(null);
+  const editVideo = useCallback((src: EditVideoSource) => {
+    setTab("video");
+    setVideoEditSource({ ...src, nonce: Date.now() });
+  }, []);
   const [banner, setBanner] = useState<string | null>(null);
   const [videoReuse, setVideoReuse] = useState<{
     settings: VideoSettings;
@@ -327,7 +336,7 @@ export default function Studio({
               ...m,
               url: d.url,
               previewUrl:
-                m.type === "reference_video" ? URL.createObjectURL(blob) : "",
+                m.type === "reference_video" || m.type === "video" ? URL.createObjectURL(blob) : "",
             });
           }
         }
@@ -418,6 +427,7 @@ export default function Studio({
           setConfigured(Boolean(d.configured));
           setModels(Array.isArray(d.models) ? d.models : []);
           if (d.roles) setRoles(d.roles);
+          if (d.defaults) setDefaults(d.defaults);
         })
         .catch(() => alive && setConfigured(false));
     void load();
@@ -523,7 +533,7 @@ export default function Studio({
             const kind =
               m.type === "reference_image"
                 ? "image"
-                : m.type === "reference_video"
+                : m.type === "reference_video" || m.type === "video"
                   ? "video"
                   : "audio";
             const ref: AssetRefMeta = {
@@ -636,7 +646,9 @@ export default function Studio({
       const resolved = models.find((m) => m.id === task.model)?.resolvedProvider;
       const provider =
         task.pollProvider ??
-        (task.model.includes("/")
+        (resolved === "custom"
+          ? "custom"
+          : task.model.includes("/")
           ? "openrouter"
           : resolved === "tokenplan"
             ? "tokenplan"
@@ -838,9 +850,15 @@ export default function Studio({
           : undefined;
       setTasks((list) => [record, ...list]);
       try {
-        const isOR = payload.model.includes("/");
+        const isCustom =
+          models.find((m) => m.id === payload.model)?.resolvedProvider === "custom";
+        const isOR = isCustom || payload.model.includes("/");
         const res = await fetch(
-          isOR ? "/api/generate/openrouter-video" : "/api/generate/video",
+          isCustom
+            ? "/api/generate/custom-video"
+            : isOR
+              ? "/api/generate/openrouter-video"
+              : "/api/generate/video",
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -867,6 +885,8 @@ export default function Studio({
                     resolution: payload.resolution,
                     ratio: payload.ratio,
                     duration: payload.duration,
+                    taskType: payload.taskType,
+                    keepAudio: payload.keepAudio,
                     audio: payload.audio,
                     watermark: payload.watermark,
                     seed: payload.seed,
@@ -933,7 +953,7 @@ export default function Studio({
       } finally {
       }
     },
-    [persistAsset, pollTask, updateTask]
+    [models, persistAsset, pollTask, updateTask]
   );
 
   const submitImage = useCallback(
@@ -941,9 +961,12 @@ export default function Studio({
       setBanner(null);
       setAssetPane("generated");
       const count = Math.min(6, Math.max(1, Number(payload.n) || 1));
-        const endpoint = payload.model.includes("/")
-          ? "/api/generate/openrouter"
-          : "/api/generate/image";
+        const endpoint =
+          models.find((m) => m.id === payload.model)?.resolvedProvider === "custom"
+            ? "/api/generate/custom-image"
+            : payload.model.includes("/")
+              ? "/api/generate/openrouter"
+              : "/api/generate/image";
       const base = uid();
       const created: TaskRecord[] = [];
       for (let i = 0; i < count; i++) {
@@ -1108,7 +1131,7 @@ export default function Studio({
       });
       return true;
     },
-    [persistAsset, updateTask]
+    [models, persistAsset, updateTask]
   );
 
   const clearAll = useCallback(() => {
@@ -1312,6 +1335,8 @@ export default function Studio({
               reuse={videoReuse}
               projectId={projectId}
               models={videoModels}
+              defaultModel={defaults.video}
+              editSource={videoEditSource}
               active={tab === "video"}
             />
           </div>
@@ -1323,6 +1348,7 @@ export default function Studio({
               reuse={imageReuse}
               projectId={projectId}
               models={imageModels}
+              defaultModel={defaults.image}
             />
           </div>
           <div className={tab === "characters" ? "block" : "hidden"}>
@@ -1439,6 +1465,7 @@ export default function Studio({
                   <AssetsGallery
                     tasks={gallery}
                     onReuse={reuseSettings}
+                    onEditVideo={editVideo}
                     onDelete={removeAsset}
                     onToggleHidden={toggleHidden}
                     onTogglePinned={togglePinned}

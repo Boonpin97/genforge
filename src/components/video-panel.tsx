@@ -42,12 +42,16 @@ import type {
   Character,
   MediaPayload,
   RewriteJob,
+  RewriteSettings,
   VideoSettings,
+  VideoTaskType,
 } from "@/lib/types";
 import { activeLook, charAudioUrl, charImgUrl } from "@/lib/types";
 import {
   DEFAULT_MODELS,
   durationBounds,
+  editSourceLimits,
+  editStyle,
   longestDurationReasons,
   orderedResolution,
   snapDuration,
@@ -187,9 +191,41 @@ type DraftItem = Omit<MediaItem, "url" | "previewUrl" | "state" | "error"> & {
   at?: number;
 };
 
+async function rewriteThumb(src: string): Promise<string | null> {
+  if (!src) return null;
+  try {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    if (!w || !h) return null;
+    const scale = Math.min(1, 768 / Math.max(w, h));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(w * scale));
+    canvas.height = Math.max(1, Math.round(h * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.8);
+  } catch {
+    return null;
+  }
+}
+
+const REWRITE_IMAGE_MAX = 10;
+
+type GenMode = "text" | "frame" | "edit" | "extend";
+
+const VIDEO_FILE = /\.(mp4|mov)$/i;
+
 type VideoDraft = {
   prompt: string;
   rewrote: string;
+  rewriteNotes?: string;
+  taskType?: VideoTaskType;
   promptTab: "prompt" | "rewritten";
   rewriting: boolean;
   model: string;
@@ -202,7 +238,9 @@ type VideoDraft = {
   seed?: string;
   retry?: boolean;
   retryMax?: string;
-  genMode: "text" | "frame";
+  genMode: GenMode;
+  sourceVideo?: DraftItem | null;
+  keepAudio?: boolean;
   pinnedChars?: string[];
   suppressedChars?: string[];
   excludedChars?: Record<string, Exclusion>;
@@ -288,6 +326,8 @@ export default function VideoPanel({
   reuse,
   projectId,
   models,
+  defaultModel,
+  editSource,
   active = true,
 }: {
   onSubmit: (payload: VideoSubmitPayload) => Promise<boolean>;
@@ -297,9 +337,12 @@ export default function VideoPanel({
   active?: boolean;
   projectId: string | null;
   models: PublicVideoModel[];
+  defaultModel?: string;
+  editSource?: { url: string; name: string; nonce: number } | null;
 }) {
   const [prompt, setPrompt] = useState("");
   const [rewrote, setRewrote] = useState("");
+  const [rewriteNotes, setRewriteNotes] = useState("");
   const [promptTab, setPromptTab] = useState<"prompt" | "rewritten">("prompt");
   const [rewriting, setRewriting] = useState(false);
   const [rewriteJobId, setRewriteJobId] = useState<string | null>(null);
@@ -309,7 +352,7 @@ export default function VideoPanel({
   const [autoSendReady, setAutoSendReady] = useState(false);
   const thinkLoadedRef = useRef(false);
   const [rewriteSig, setRewriteSig] = useState("");
-  const [modelChoice, setModel] = useState("wan3.0-video");
+  const [modelChoice, setModel] = useState("");
   const [resolution, setResolution] = useState("480P");
   const [ratio, setRatio] = useState("16:9");
   const [duration, setDuration] = useState(30);
@@ -322,7 +365,9 @@ export default function VideoPanel({
   const [items, setItems] = useState<MediaItem[]>([]);
   const [notices, setNotices] = useState<string[]>([]);
   const [preparing, setPreparing] = useState(false);
-  const [genMode, setGenMode] = useState<"text" | "frame">("text");
+  const [genMode, setGenMode] = useState<GenMode>("text");
+  const [sourceVideo, setSourceVideo] = useState<MediaItem | null>(null);
+  const [keepAudio, setKeepAudio] = useState(true);
   const [firstFrame, setFirstFrame] = useState<MediaItem | null>(null);
   const [lastFrame, setLastFrame] = useState<MediaItem | null>(null);
   const [warnedText, setWarnedText] = useState<string | null>(null);
@@ -357,9 +402,30 @@ export default function VideoPanel({
     } catch {}
   }, [autoRewrite]);
 
-  const entry = models.find((m) => m.id === modelChoice) ?? models[0] ?? null;
+  const entry =
+    models.find((m) => m.id === modelChoice) ??
+    models.find((m) => m.id === defaultModel) ??
+    models[0] ??
+    null;
   const model = entry?.id ?? modelChoice;
   const policy = entry?.policy ?? FALLBACK_POLICY;
+  const style = editStyle(entry);
+  const editOnly = style === "happyhorse";
+  const mode: GenMode = editOnly
+    ? "edit"
+    : genMode === "edit"
+      ? style
+        ? "edit"
+        : "text"
+      : genMode === "extend"
+        ? style === "happywan"
+          ? "extend"
+          : "text"
+        : genMode;
+  const editMode = mode === "edit" || mode === "extend";
+  const task: "generate" | VideoTaskType =
+    mode === "edit" ? "edit" : mode === "extend" ? "extend" : "generate";
+  const PROMPT_CAP = Math.max(20000, policy.maxPromptChars);
   const refPolicy = policy.refs;
   const MAX_IMAGES = refPolicy.maxImages;
   const MIN_IMAGES = refPolicy.minImages;
@@ -368,7 +434,7 @@ export default function VideoPanel({
   const MAX_SIDE = refPolicy.maxImageSide;
   const MAX_ASPECT = refPolicy.maxImageAspect;
   const LONGEST_RULES = policy.longestDurationOnly.join("|");
-  const MAX_VIDEOS = refPolicy.maxVideos;
+  const MAX_VIDEOS = editMode ? 0 : refPolicy.maxVideos;
   const MAX_AUDIO = refPolicy.maxAudio;
   const MAX_VIDEO_TOTAL_SEC = refPolicy.maxVideoTotalSec;
   const MAX_AUDIO_SEC = refPolicy.maxAudioSec;
@@ -380,7 +446,7 @@ export default function VideoPanel({
   const hasLastFrame = policy.frames.includes("last_frame");
 
   const showFrameMode = policy.frames.length > 0;
-  const frameMode = showFrameMode && genMode === "frame";
+  const frameMode = showFrameMode && mode === "frame";
   const takesRefs = MAX_IMAGES + MAX_VIDEOS + MAX_AUDIO > 0;
   const smartCapable = policy.smartDuration && !frameMode;
   const smartOn = smartDuration && smartCapable;
@@ -409,7 +475,9 @@ export default function VideoPanel({
     () => videos.reduce((s, v) => s + (v.durationSec || 0), 0),
     [videos]
   );
-  const pending = items.some((i) => i.state === "uploading");
+  const pending =
+    items.some((i) => i.state === "uploading") ||
+    (editMode && sourceVideo?.state === "uploading");
   const broken = items.some((i) => i.state === "error");
   const durationMax = budgetApplies
     ? Math.min(bounds.max, Math.max(bounds.min, TOTAL_BUDGET_SEC - Math.ceil(totalVideoSec)))
@@ -434,9 +502,10 @@ export default function VideoPanel({
 
   useEffect(() => {
     if (!models.length || models.some((m) => m.id === modelChoice)) return;
-    const raf = requestAnimationFrame(() => setModel(models[0].id));
+    const target = models.find((m) => m.id === defaultModel)?.id ?? models[0].id;
+    const raf = requestAnimationFrame(() => setModel(target));
     return () => cancelAnimationFrame(raf);
-  }, [models, modelChoice]);
+  }, [models, modelChoice, defaultModel]);
 
   const chooseModel = (id: string) => {
     setModel(id);
@@ -457,7 +526,7 @@ export default function VideoPanel({
           ? `${label} takes ${MAX_IMAGES} reference images — remove ${imgs - MAX_IMAGES}.`
           : `${label} does not take reference images — remove them or switch model.`
       );
-    if (vids > MAX_VIDEOS)
+    if (vids > MAX_VIDEOS && !editMode)
       out.push(
         MAX_VIDEOS
           ? `${label} takes ${MAX_VIDEOS} reference videos — remove ${vids - MAX_VIDEOS}.`
@@ -469,6 +538,21 @@ export default function VideoPanel({
           ? `${label} takes ${MAX_AUDIO} audio clip${MAX_AUDIO === 1 ? "" : "s"} — remove ${audioCount - MAX_AUDIO}.`
           : `${label} does not take reference audio — remove it or switch model.`
       );
+    if (editMode) {
+      const word = task === "edit" ? "edit" : "extend";
+      const lim = style ? editSourceLimits(style) : null;
+      const src = sourceVideo;
+      if (!src) out.push(`Add the video to ${word} in the Source video slot.`);
+      else if (src.state === "error") out.push(`The source video failed: ${src.error ?? "remove it and add it again"}.`);
+      else if (lim && src.durationSec) {
+        if (src.durationSec < lim.min)
+          out.push(`The source video is ${src.durationSec.toFixed(1)}s — ${label} needs at least ${lim.min}s.`);
+        else if (src.durationSec > lim.max + 0.05)
+          out.push(`The source video is ${src.durationSec.toFixed(1)}s — ${label} takes up to ${lim.max}s. Trim it first.`);
+      }
+      if (vids > 0)
+        out.push("The clip to work on goes in the Source video slot — remove the other videos from the references.");
+    }
     if (imgs < MIN_IMAGES)
       out.push(
         `${label} needs at least ${MIN_IMAGES} reference image${MIN_IMAGES === 1 ? "" : "s"} — add one, or @ a character.`
@@ -485,7 +569,7 @@ export default function VideoPanel({
             `${i.name} is ${(i.durationSec ?? 0).toFixed(1)}s — ${label} needs clips of at least ${MIN_CLIP_SEC}s.`
           );
     return out;
-  }, [items, frameMode, modelLabel, MAX_IMAGES, MAX_VIDEOS, MAX_AUDIO, audioCount, MIN_IMAGES, MIN_CLIP_SEC]);
+  }, [items, frameMode, editMode, task, style, sourceVideo, modelLabel, MAX_IMAGES, MAX_VIDEOS, MAX_AUDIO, audioCount, MIN_IMAGES, MIN_CLIP_SEC]);
 
   function notify(msg: string) {
     setNotices((n) => [...n.slice(-3), msg]);
@@ -619,16 +703,27 @@ export default function VideoPanel({
     const autoSend = !restored && autoSendJob === job.id;
     if (autoSendJob === job.id) setAutoSendJob(null);
     if (job.status === "succeeded") {
-      setRewrote((cur) => (restored && cur.trim() ? cur : job.rewrote || ""));
+      const keep = restored && rewroteRef.current.trim();
+      if (!keep) {
+        setRewrote(job.rewrote || "");
+        setRewriteNotes(job.notes || "");
+      }
       setPromptTab("rewritten");
       setRewriteSig(job.sig || "");
       if (autoSend) setAutoSendReady(true);
+      const guide =
+        job.skill === "happywan"
+          ? " with the HappyWan guide"
+          : job.skill === "wan3"
+            ? " with the Wan 3.0 guide"
+            : "";
+      const noted = job.notes ? " — read the notes under it" : "";
       notify(
         autoSend
-          ? "Rewritten request ready — generating with it now"
+          ? `Rewritten${guide} — generating with it now${noted}`
           : restored
-            ? "Picked up the rewrite that finished while you were away — review it, then generate"
-            : "Rewritten request ready — review it, then generate"
+            ? `Picked up the rewrite that finished while you were away — review it, then generate${noted}`
+            : `Rewritten${guide} — review it, then generate${noted}`
       );
       alertDone({
         channel: "rewrite",
@@ -653,6 +748,11 @@ export default function VideoPanel({
     setRewriteJobId(null);
     ackRewriteJob(job.id);
   };
+
+  const rewroteRef = useRef(rewrote);
+  useEffect(() => {
+    rewroteRef.current = rewrote;
+  }, [rewrote]);
 
   const settleRef = useRef(settleRewriteJob);
   useEffect(() => {
@@ -738,6 +838,8 @@ export default function VideoPanel({
     const s = reuse.settings;
     setPrompt(s.prompt);
     setRewrote(s.rewrotePrompt || "");
+    setRewriteNotes("");
+    setKeepAudio(s.keepAudio !== false);
     setPromptTab(s.promptTab === "rewritten" ? "rewritten" : "prompt");
     setRewriteSig("");
     setModel(s.model);
@@ -774,12 +876,18 @@ export default function VideoPanel({
     };
     const ff = s.media.find((m) => m.type === "first_frame");
     const lf = s.media.find((m) => m.type === "last_frame");
-    setGenMode(ff || lf ? "frame" : "text");
+    const src = s.taskType
+      ? s.media.find((m) => m.type === "video" || m.type === "reference_video")
+      : undefined;
+    setGenMode(s.taskType ?? (ff || lf ? "frame" : "text"));
+    setSourceVideo(
+      src ? { ...toItem(src, "source video"), kind: "video", previewUrl: src.previewUrl || "" } : null
+    );
     setFirstFrame(ff ? toItem(ff, "first frame") : null);
     setLastFrame(lf ? toItem(lf, "last frame") : null);
     setItems(
       s.media
-        .filter((m) => m.type !== "first_frame" && m.type !== "last_frame")
+        .filter((m) => m !== src && m.type !== "first_frame" && m.type !== "last_frame")
         .map((m) =>
           toItem(
             m,
@@ -793,6 +901,32 @@ export default function VideoPanel({
     );
     notify("Previous settings loaded — review references and submit again");
   }, [reuse]);
+
+  const editRef = useRef(0);
+  const editEnv = useRef({ entry, models, defaultModel, notify, load: setSourceFromAsset });
+  useEffect(() => {
+    editEnv.current = { entry, models, defaultModel, notify, load: setSourceFromAsset };
+  });
+  useEffect(() => {
+    if (!editSource || editSource.nonce === editRef.current) return;
+    editRef.current = editSource.nonce;
+    const env = editEnv.current;
+    const pick = editStyle(env.entry)
+      ? env.entry
+      : env.models.find((m) => m.id === env.defaultModel && editStyle(m)) ??
+        env.models.find((m) => editStyle(m));
+    if (!pick) {
+      env.notify(
+        "Turn on a model that can edit video — Wan 3.0, HappyWan or HappyHorse 1.0 Video Edit — on the Models page"
+      );
+      return;
+    }
+    if (pick.id !== env.entry?.id) setModel(pick.id);
+    setGenMode("edit");
+    setItems((list) => list.filter((i) => i.kind !== "video"));
+    env.notify(`Loading the video into ${pick.label} as the source to edit`);
+    void env.load({ url: editSource.url, name: editSource.name, kind: "video" });
+  }, [editSource]);
 
   const draftId = draftKey(projectId, "video");
   const draftReady = useRef<string | null>(null);
@@ -814,7 +948,11 @@ export default function VideoPanel({
         return;
       }
       setPrompt(d.prompt ?? "");
-      if (!d.rewriting) setRewrote(d.rewrote ?? "");
+      if (!d.rewriting) {
+        setRewrote(d.rewrote ?? "");
+        setRewriteNotes(d.rewriteNotes ?? "");
+      }
+      setKeepAudio(d.keepAudio !== false);
       setPromptTab(d.promptTab === "rewritten" ? "rewritten" : "prompt");
       if (d.model) setModel(d.model);
       if (d.resolution) setResolution(d.resolution);
@@ -829,17 +967,24 @@ export default function VideoPanel({
       setPinnedChars(Array.isArray(d.pinnedChars) ? d.pinnedChars : []);
       setSuppressedChars(Array.isArray(d.suppressedChars) ? d.suppressedChars : []);
       setExcludedChars(d.excludedChars && typeof d.excludedChars === "object" ? d.excludedChars : {});
-      setGenMode(d.genMode === "frame" ? "frame" : "text");
+      setGenMode(
+        d.taskType === "edit" || d.taskType === "extend"
+          ? d.taskType
+          : ["frame", "edit", "extend"].includes(d.genMode)
+            ? d.genMode
+            : "text"
+      );
       const { maxAudioSec } = draftEnv.current;
       const wanted = [...(d.items ?? []), d.firstFrame, d.lastFrame].filter(
         (x): x is DraftItem => Boolean(x)
       );
       const restore = (x: DraftItem | null) =>
         x ? fromDraftItem(x, maxAudioSec) : Promise.resolve(null);
-      const [list, ff, lf] = await Promise.all([
+      const [list, ff, lf, sv] = await Promise.all([
         Promise.all((d.items ?? []).map((x) => restore(x))),
         restore(d.firstFrame),
         restore(d.lastFrame),
+        restore(d.sourceVideo ?? null),
       ]);
       if (cancelled) return;
       const restored = list.filter((x): x is MediaItem => Boolean(x));
@@ -847,6 +992,7 @@ export default function VideoPanel({
       setItems((cur) => [...restored, ...cur.filter((x) => !ids.has(x.id))]);
       setFirstFrame((cur) => cur ?? ff);
       setLastFrame((cur) => cur ?? lf);
+      setSourceVideo((cur) => cur ?? sv);
       const lost = wanted.length - restored.length - (ff ? 1 : 0) - (lf ? 1 : 0);
       if (lost > 0)
         draftEnv.current.notify(
@@ -863,15 +1009,18 @@ export default function VideoPanel({
     if (draftReady.current !== draftId) return;
     const seq = ++draftSeq.current;
     const timer = window.setTimeout(async () => {
-      const [list, ff, lf] = await Promise.all([
+      const [list, ff, lf, sv] = await Promise.all([
         Promise.all(items.map(toDraftItem)),
         toDraftItem(firstFrame),
         toDraftItem(lastFrame),
+        toDraftItem(sourceVideo),
       ]);
       if (seq !== draftSeq.current || draftReady.current !== draftId) return;
       const value: VideoDraft = {
         prompt,
         rewrote,
+        rewriteNotes,
+        keepAudio,
         promptTab,
         rewriting,
         model: modelChoice,
@@ -891,6 +1040,7 @@ export default function VideoPanel({
         items: list.filter((x): x is DraftItem => Boolean(x)),
         firstFrame: ff,
         lastFrame: lf,
+        sourceVideo: sv,
       };
       writeDraft(draftId, value);
     }, 400);
@@ -899,6 +1049,9 @@ export default function VideoPanel({
     draftId,
     prompt,
     rewrote,
+    rewriteNotes,
+    keepAudio,
+    sourceVideo,
     promptTab,
     rewriting,
     modelChoice,
@@ -1571,6 +1724,63 @@ export default function VideoPanel({
     }
   }
 
+  async function setSourceFromFile(file: File) {
+    const isVideo = file.type.startsWith("video/") || VIDEO_FILE.test(file.name);
+    if (!isVideo) {
+      notify("The source must be a video file (MP4 or MOV)");
+      return;
+    }
+    if (file.size > 200 * MB) {
+      notify(`${file.name}: the source video is over 200MB`);
+      return;
+    }
+    const previewUrl = URL.createObjectURL(file);
+    const id = nextId();
+    const base: MediaItem = {
+      id,
+      kind: "video",
+      name: file.name,
+      size: file.size,
+      previewUrl,
+      state: "uploading",
+    };
+    setSourceVideo(base);
+    try {
+      const dur = await getVideoDuration(previewUrl).catch(() => 0);
+      const form = new FormData();
+      form.append("file", file);
+      form.append("model", "wan3.0-video");
+      const res = await fetch("/api/upload", { method: "POST", body: form });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.message || `Upload failed (HTTP ${res.status})`);
+      setSourceVideo((cur) =>
+        cur?.id === id ? { ...base, url: data.url, state: "ready", durationSec: dur || undefined } : cur
+      );
+    } catch (e) {
+      setSourceVideo((cur) =>
+        cur?.id === id
+          ? { ...base, state: "error", error: e instanceof Error ? e.message : "Upload failed" }
+          : cur
+      );
+    }
+  }
+
+  async function setSourceFromAsset(d: { url: string; name?: string; kind?: string }) {
+    if (d.kind && d.kind !== "video") {
+      notify("The source must be a video");
+      return;
+    }
+    try {
+      const res = await fetch(d.url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const base = (d.name || "source").replace(/\.(mp4|mov)$/i, "").replace(/[^\w.-]+/g, "_").slice(0, 40);
+      await setSourceFromFile(new File([blob], `${base}.mp4`, { type: blob.type || "video/mp4" }));
+    } catch (e) {
+      notify(`Could not load the video: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
   function setFrameSlot(
     slot: "first" | "last",
     item: MediaItem | null
@@ -1652,7 +1862,19 @@ export default function VideoPanel({
   }
 
   async function buildInventory(list?: MediaItem[]): Promise<string[]> {
-    if (frameMode) return [];
+    if (frameMode) {
+      const out: string[] = [];
+      if (firstFrame?.state === "ready") out.push(`First frame = ${firstFrame.name}`);
+      if (hasLastFrame && lastFrame?.state === "ready")
+        out.push(`Last frame = ${lastFrame.name}`);
+      return out;
+    }
+    const secs = (i: MediaItem) =>
+      i.durationSec ? ` (${i.durationSec.toFixed(1)}s)` : "";
+    const srcLine =
+      editMode && sourceVideo?.state === "ready"
+        ? `Video 1 = ${sourceVideo.name}${secs(sourceVideo)} — the source video to ${task === "extend" ? "extend" : "edit"}`
+        : null;
     const ready = (list ?? itemsRef.current).filter(
       (i) => i.state === "ready" && i.url
     );
@@ -1680,11 +1902,12 @@ export default function VideoPanel({
           }`
         );
       }
-    n = 0;
+    if (srcLine) lines.push(srcLine);
+    n = srcLine ? 1 : 0;
     for (const i of ready)
       if (i.kind === "video") {
         n++;
-        lines.push(`Video ${n} = ${i.name}`);
+        lines.push(`Video ${n} = ${i.name}${secs(i)}`);
       }
     n = 0;
     for (const i of ready)
@@ -1692,10 +1915,66 @@ export default function VideoPanel({
         n++;
         const c = chars.find((x) => x.id === i.characterId);
         lines.push(
-          `Audio ${n} = ${i.name}${c ? ` (character: ${c.name} — voice sample)` : ""}`
+          `Audio ${n} = ${i.name}${secs(i)}${c ? ` (character: ${c.name} — voice sample)` : ""}`
         );
       }
     return lines;
+  }
+
+  async function rewriteImages(list: MediaItem[]): Promise<{ label: string; url: string }[]> {
+    const src: { label: string; url: string }[] = [];
+    if (frameMode) {
+      if (firstFrame?.state === "ready")
+        src.push({ label: "First frame", url: firstFrame.previewUrl || firstFrame.url || "" });
+      if (hasLastFrame && lastFrame?.state === "ready")
+        src.push({ label: "Last frame", url: lastFrame.previewUrl || lastFrame.url || "" });
+    } else {
+      let n = 0;
+      for (const i of list)
+        if (i.kind === "image" && i.state === "ready" && i.url) {
+          n++;
+          src.push({ label: `Image ${n}`, url: i.previewUrl || i.url });
+        }
+    }
+    const out: { label: string; url: string }[] = [];
+    for (const x of src.slice(0, REWRITE_IMAGE_MAX)) {
+      const url = await rewriteThumb(x.url);
+      if (url) out.push({ label: x.label, url });
+    }
+    return out;
+  }
+
+  function rewriteSettings(): RewriteSettings {
+    const taskText = frameMode
+      ? hasLastFrame
+        ? "first and/or last frame to video"
+        : "image to video from a first frame"
+      : task === "edit"
+        ? style === "happyhorse"
+          ? "edit Video 1 — only its first 15 seconds are used, and the output keeps that length and framing"
+          : "edit Video 1 — the output keeps the source video's length and framing"
+        : task === "extend"
+          ? "extend Video 1 — the duration is the length of the added footage"
+          : takesRefs
+            ? "text and reference media to video"
+            : "text to video";
+    return {
+      model: modelLabel,
+      task: taskText,
+      duration:
+        task === "edit"
+          ? "follows the source video"
+          : smartOn
+            ? `smart — the model picks the length, up to ${durationMax}s`
+            : `${duration}s`,
+      ratio: task !== "generate" ? "adaptive — follows the source video" : ratio,
+      resolution,
+      audio: policy.audio
+        ? audio
+          ? "on — speech and sound are generated"
+          : "off — the video is silent"
+        : "none — this model makes silent video",
+    };
   }
 
   async function handleRewrite(thenGenerate = false) {
@@ -1714,9 +1993,11 @@ export default function VideoPanel({
       return;
     }
     setRewriting(true);
+    setRewriteNotes("");
     try {
       const list = await syncCharactersNow(text);
       const inventory = await buildInventory(list);
+      const images = await rewriteImages(list);
       const res = await fetch("/api/rewrite-prompt", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1726,6 +2007,10 @@ export default function VideoPanel({
           sig: readySig(list),
           thinking: rewriteThinking,
           projectId,
+          model: entry?.id,
+          editing: editMode,
+          settings: rewriteSettings(),
+          images,
         }),
       });
       const data = await res.json().catch(() => null);
@@ -1840,6 +2125,10 @@ export default function VideoPanel({
       notify("Enter a prompt or add reference media");
       return;
     }
+    if (editMode && !sourceText) {
+      notify(`Say in the prompt how to ${task === "extend" ? "continue" : "change"} the video`);
+      return;
+    }
     if (pending) {
       notify("Wait for uploads to finish");
       return;
@@ -1922,6 +2211,20 @@ export default function VideoPanel({
         durationSec: i.durationSec,
         characterId: i.characterId,
       }));
+      if (editMode) {
+        const src = sourceVideo?.state === "ready" && sourceVideo.url ? sourceVideo : null;
+        if (!src) {
+          notify(`Add the video to ${task === "extend" ? "extend" : "edit"} in the Source video slot`);
+          return;
+        }
+        media.unshift({
+          type: style === "happyhorse" ? "video" : "reference_video",
+          url: src.url!,
+          name: src.name,
+          previewUrl: src.previewUrl,
+          durationSec: src.durationSec,
+        });
+      }
       await onSubmit({
         kind: "video",
         prompt: finalPrompt,
@@ -1930,8 +2233,10 @@ export default function VideoPanel({
         promptTab,
         model,
         resolution,
-        ratio,
-        duration: smartOn ? -1 : duration,
+        ratio: task !== "generate" ? "adaptive" : ratio,
+        duration: task === "edit" || smartOn ? -1 : duration,
+        taskType: task !== "generate" ? task : undefined,
+        keepAudio: style === "happyhorse" ? keepAudio : undefined,
         audio: sendAudio,
         watermark,
         seed: seedNum,
@@ -2036,7 +2341,7 @@ export default function VideoPanel({
           <>
             <MentionTextArea
               rows={5}
-              maxLength={20000}
+              maxLength={PROMPT_CAP}
               value={prompt}
               onChange={setPrompt}
               projectId={projectId}
@@ -2068,7 +2373,7 @@ export default function VideoPanel({
                 </button>
               )}
                 <span className="font-mono tabular-nums">
-                  {prompt.length}/20000
+                  {prompt.length}/{PROMPT_CAP}
                 </span>
               </span>
             </div>
@@ -2077,20 +2382,30 @@ export default function VideoPanel({
           <>
             <textarea
               rows={8}
-              maxLength={20000}
+              maxLength={PROMPT_CAP}
               value={rewrote}
               onChange={(e) => setRewrote(e.target.value)}
-              placeholder="Press ✦ Rewrite to structure your Prompt into a five-section R2V request… this text is sent while the Rewritten tab is active."
+              placeholder="Press ✦ Rewrite to turn your Prompt into a structured request for the selected model. This text is sent while the Rewritten tab is active."
               className="w-full bg-panel2 border border-line rounded-md px-3 py-2.5 text-sm font-mono text-ink placeholder:text-muted/50 outline-none focus:border-accent/60 transition-colors resize-y"
             />
             <div className="mt-1.5 flex justify-between text-2xs font-mono text-muted">
               <span>
                 {rewriting
-                  ? "structuring with qwen3.8-flash…"
-                  : "edited rewrite is sent as-is · press ✦ Rewrite to regenerate"}
+                  ? "Rewriting…"
+                  : "Edits here are sent as-is. Press ✦ Rewrite to write it again."}
               </span>
-              <span>{rewrote.length}/20000</span>
+              <span>{rewrote.length}/{PROMPT_CAP}</span>
             </div>
+            {rewriteNotes && rewrote.trim() && !rewriting && (
+              <div className="mt-2 rounded-md border border-warn/40 bg-warn/10 px-3 py-2">
+                <p className="text-xs font-medium text-warn">
+                  Notes from the rewrite — not sent to the model
+                </p>
+                <p className="mt-1 whitespace-pre-wrap text-xs text-ink/90 leading-snug">
+                  {rewriteNotes}
+                </p>
+              </div>
+            )}
             {rewriteSig &&
               readySig(items) !== rewriteSig &&
               !frameMode && (
@@ -2105,11 +2420,20 @@ export default function VideoPanel({
 
       <DropArea
         onFiles={(files) => {
+          if (editMode) {
+            const isVid = (f: File) => f.type.startsWith("video/") || VIDEO_FILE.test(f.name);
+            const vid = files.find(isVid);
+            if (vid) void setSourceFromFile(vid);
+            const rest = files.filter((f) => !isVid(f));
+            if (rest.length) void handleFiles(rest);
+            return;
+          }
           if (!frameMode) return void handleFiles(files);
           const slot = freeFrameSlot();
           if (slot && files[0]) void setFrameFromFile(slot, files[0]);
         }}
         onAssetDrop={(d) => {
+          if (editMode && d.kind === "video") return void setSourceFromAsset(d);
           if (!frameMode) return void handleAssetDrop(d);
           const slot = freeFrameSlot();
           if (slot) void setFrameFromAsset(slot, d);
@@ -2118,29 +2442,38 @@ export default function VideoPanel({
         className="rounded-lg"
       >
       <Panel title={frameMode ? "First / last frame" : "Reference media"} step="02">
-        {showFrameMode && (
+        {(showFrameMode || style) && (
           <div className="mb-3">
             <Field label="Generation mode">
               <Seg
-                value={genMode}
+                value={mode}
                 onChange={(v) => setGenMode(v)}
                 options={[
-                  { value: "text", label: takesRefs ? "Text / reference" : "Text only" },
-                  {
-                    value: "frame",
-                    label: hasLastFrame ? "First + last frame" : "Start from an image",
-                  },
+                  ...(editOnly
+                    ? []
+                    : [{ value: "text" as GenMode, label: takesRefs ? "Text / reference" : "Text only" }]),
+                  ...(showFrameMode
+                    ? [{ value: "frame" as GenMode, label: hasLastFrame ? "First + last frame" : "Start from an image" }]
+                    : []),
+                  ...(style ? [{ value: "edit" as GenMode, label: "Edit video" }] : []),
+                  ...(style === "happywan" ? [{ value: "extend" as GenMode, label: "Extend video" }] : []),
                 ]}
               />
             </Field>
             <p className="mt-1.5 text-xs text-muted">
-              {genMode === "frame"
+              {mode === "frame"
                 ? hasLastFrame
                   ? "Give a first frame, and optionally a last frame — the model animates between them."
                   : "Give a first frame — the model animates from it."
-                : takesRefs
-                  ? "A prompt, plus any reference images, video, audio or saved characters."
-                  : "A prompt only — this model takes no reference media."}
+                : mode === "edit"
+                  ? style === "happyhorse"
+                    ? "Add the video to change, and say in the prompt what to change and what to keep. Up to 5 images can supply a new look. Only the first 15 seconds are used."
+                    : "Add the video to change, and say in the prompt what to change and what to keep (\u201creplace\u201d, \u201cremove\u201d, \u201cchange to\u201d). Images and audio can supply the new look or sound. The output keeps the source's length and framing."
+                  : mode === "extend"
+                    ? "Add the video to continue, and describe what happens next. The duration sets how long the added footage is."
+                    : takesRefs
+                      ? "A prompt, plus any reference images, video, audio or saved characters."
+                      : "A prompt only — this model takes no reference media."}
             </p>
           </div>
         )}
@@ -2251,6 +2584,85 @@ export default function VideoPanel({
           </div>
         ) : (
           <>
+            {editMode && (
+              <div className="mb-4">
+                <p className="mb-1.5 text-2xs text-muted">
+                  Source video — Video 1
+                  {style
+                    ? ` (${editSourceLimits(style).min}–${editSourceLimits(style).max}s${
+                        editSourceLimits(style).used ? `, first ${editSourceLimits(style).used}s used` : ""
+                      })`
+                    : ""}
+                </p>
+                {sourceVideo ? (
+                  <DropArea
+                    onFiles={(files) => files[0] && void setSourceFromFile(files[0])}
+                    onAssetDrop={(d) => void setSourceFromAsset(d)}
+                    className="rounded-md"
+                  >
+                    <div className="relative border border-line rounded-md overflow-hidden bg-panel2 group max-w-md">
+                      <div className="aspect-video bg-black/40 flex items-center justify-center overflow-hidden">
+                        {sourceVideo.previewUrl ? (
+                          <video
+                            src={sourceVideo.previewUrl}
+                            muted
+                            playsInline
+                            controls
+                            className="w-full h-full object-contain"
+                          />
+                        ) : (
+                          <span className="text-muted text-xs">{sourceVideo.name}</span>
+                        )}
+                      </div>
+                      <div className="px-2 py-1.5">
+                        <p className="text-2xs truncate" title={sourceVideo.name}>
+                          {sourceVideo.name}
+                        </p>
+                        <p className="text-2xs font-mono text-muted">
+                          {sourceVideo.state === "uploading" && "uploading…"}
+                          {sourceVideo.state === "ready" &&
+                            [
+                              sourceVideo.durationSec ? `${sourceVideo.durationSec.toFixed(1)}s` : "",
+                              sourceVideo.size ? formatBytes(sourceVideo.size) : "",
+                            ]
+                              .filter(Boolean)
+                              .join(", ")}
+                          {sourceVideo.state === "error" && (
+                            <span className="text-danger">{sourceVideo.error}</span>
+                          )}
+                        </p>
+                        {style === "happyhorse" && (sourceVideo.durationSec ?? 0) > 15.05 && (
+                          <p className="text-2xs text-warn">Only the first 15 seconds will be edited.</p>
+                        )}
+                      </div>
+                      {sourceVideo.state === "uploading" && (
+                        <span className="absolute top-1.5 left-1.5 w-2 h-2 rounded-full bg-warn animate-pulse-dot" />
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setSourceVideo(null)}
+                        aria-label="Remove the source video"
+                        className="absolute top-1.5 right-1.5 w-7 h-7 rounded-md bg-black/65 backdrop-blur-sm text-white/75 hover:text-danger hover:bg-black/80 text-xs leading-none opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </DropArea>
+                ) : (
+                  <DropZone
+                    accept="video/mp4,video/quicktime,.mp4,.mov"
+                    title="Drop the video to work on"
+                    hint="Or click to browse, or drag a generated video in from the gallery. MP4 or MOV."
+                    onFiles={(files) => files[0] && void setSourceFromFile(files[0])}
+                    onAssetDrop={(d) => void setSourceFromAsset(d)}
+                  />
+                )}
+                <p className="mt-3 mb-1 text-2xs text-muted">
+                  References (optional){" "}
+                  {style === "happyhorse" ? "— up to 5 images" : "— images or audio for the new look or sound"}
+                </p>
+              </div>
+            )}
             {limitIssues.length > 0 && (
               <div className="mb-3 space-y-1">
                 {limitIssues.map((n) => (
@@ -2410,17 +2822,30 @@ export default function VideoPanel({
             )}
           </Field>
           <Field label="Aspect ratio">
-            <Select
-              value={ratio}
-              onChange={setRatio}
-              options={policy.ratios.map((r) => ({
-                value: r,
-                label: r === "adaptive" ? "adaptive (auto)" : r,
-              }))}
-            />
+            {task !== "generate" ? (
+              <p className="h-9 flex items-center text-sm text-ink">
+                Follows the source video
+              </p>
+            ) : (
+              <Select
+                value={ratio}
+                onChange={setRatio}
+                options={policy.ratios.map((r) => ({
+                  value: r,
+                  label: r === "adaptive" ? "adaptive (auto)" : r,
+                }))}
+              />
+            )}
           </Field>
+          {task === "edit" ? (
+          <Field label="Duration">
+            <p className="h-9 flex items-center text-sm text-ink">
+              Follows the source video
+            </p>
+          </Field>
+          ) : (
           <Field
-            label="Duration"
+            label={task === "extend" ? "Added length" : "Duration"}
             hint={
               smartOn
                 ? `model picks, up to ${durationMax}s`
@@ -2473,6 +2898,7 @@ export default function VideoPanel({
               )}
             </div>
           </Field>
+          )}
           {policy.seed && (
             <Field label="Seed" hint="Optional">
               <TextInput
@@ -2519,6 +2945,15 @@ export default function VideoPanel({
           {policy.audio && (
             <div className="sm:col-span-2 flex flex-wrap gap-x-6 gap-y-3">
               <Toggle checked={audio} onChange={setAudio} label="Audio" />
+            </div>
+          )}
+          {style === "happyhorse" && (
+            <div className="sm:col-span-2 flex flex-wrap gap-x-6 gap-y-3">
+              <Toggle
+                checked={keepAudio}
+                onChange={setKeepAudio}
+                label="Keep the original audio"
+              />
             </div>
           )}
           {entry?.notes && (
@@ -2615,12 +3050,20 @@ export default function VideoPanel({
             : autoSendJob !== null
               ? "Rewriting, then generating…"
               : autoRewrite && promptTab === "prompt"
-                ? smartOn
-                  ? "Rewrite and generate · smart length"
-                  : `Rewrite and generate · ${duration}s`
-                : smartOn
-              ? "Generate video · smart length"
-              : `Generate video · ${duration}s`}
+                ? task === "edit"
+                  ? "Rewrite and edit video"
+                  : smartOn
+                    ? "Rewrite and generate · smart length"
+                    : `Rewrite and generate · ${duration}s`
+                : task === "edit"
+                  ? "Edit video"
+                  : task === "extend"
+                    ? smartOn
+                      ? "Extend video · smart length"
+                      : `Extend video by ${duration}s`
+                    : smartOn
+                      ? "Generate video · smart length"
+                      : `Generate video · ${duration}s`}
       </Btn>
     </div>
   );

@@ -14,10 +14,15 @@
       "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com"
     }
   },
+  "customApis": [],
   "roles": {
     "director": "qwen3.8-max",
     "rewrite": "qwen3.8-flash",
     "appearance": "qwen3.8-flash"
+  },
+  "defaults": {
+    "video": "wan3.0-video",
+    "image": "qwen-image-3.0"
   },
   "models": [
     {
@@ -147,6 +152,199 @@
         }
       },
       "notes": "Reference video length is taken out of the 30s total, so a 10s reference leaves 20s of output. Frames cannot be mixed with reference media. Images (references and frames) must be 240–8000px per side and no wider than 8:1 — smaller ones are upscaled and larger ones downscaled at submit. Reference video and audio clips must each be at least 1s (videos also at least 16fps and 240–4096px per side). Prompts up to 20,000 characters."
+    },
+    {
+      "id": "happywan",
+      "label": "HappyWan",
+      "kind": "video",
+      "provider": "alibaba",
+      "enabled": true,
+      "policy": {
+        "durations": {
+          "min": 2,
+          "max": 45
+        },
+        "longestDurationOnly": [],
+        "firstFrameRequired": false,
+        "maxPromptChars": 25000,
+        "smartDuration": true,
+        "resolutions": [
+          "480P",
+          "720P",
+          "1080P"
+        ],
+        "ratios": [
+          "adaptive",
+          "21:9",
+          "16:9",
+          "4:3",
+          "1:1",
+          "3:4",
+          "9:16"
+        ],
+        "audio": true,
+        "frames": [
+          "first_frame",
+          "last_frame"
+        ],
+        "refs": {
+          "minImages": 0,
+          "maxImages": 50,
+          "maxVideos": 10,
+          "maxVideoTotalSec": 45,
+          "maxAudio": 10,
+          "maxAudioSec": 45,
+          "maxImageMB": 30,
+          "minImageSide": 240,
+          "maxImageSide": 8000,
+          "maxImageAspect": 8,
+          "minClipSec": 2,
+          "maxVideoMB": 200,
+          "maxAudioMB": 15,
+          "videoCountsTowardDuration": false,
+          "totalBudgetSec": 0,
+          "framesExclusiveWithRefs": true
+        },
+        "watermark": true,
+        "seed": false
+      },
+      "pricing": {
+        "perSecond": {
+          "480P": 0.05,
+          "720P": 0.1,
+          "1080P": 0.2
+        }
+      },
+      "notes": "All-in-one reference video: text-to-video, first and/or last frame, and reference-to-video, 2–45s or smart duration, audio on by default (same price with or without it). Up to 50 reference images (240–8000px per side, up to 8:1, 30MB — rescaled at submit); frames cannot be mixed with reference media. Prompts up to 25,000 characters. There is no seed or prompt rewriting upstream, so Seed and Retry on fail are not offered. Reference video and audio: up to 10 clips each, 2–45s per clip and 45s combined; they do not shorten the output. Upstream also bills input video seconds at the same rate, which this estimate leaves out."
+    },
+    {
+      "id": "happywan-prime",
+      "label": "HappyWan Prime",
+      "kind": "video",
+      "provider": "alibaba",
+      "enabled": true,
+      "policy": {
+        "durations": {
+          "min": 2,
+          "max": 45
+        },
+        "longestDurationOnly": [],
+        "firstFrameRequired": false,
+        "maxPromptChars": 25000,
+        "smartDuration": true,
+        "resolutions": [
+          "480P",
+          "720P",
+          "1080P"
+        ],
+        "ratios": [
+          "adaptive",
+          "21:9",
+          "16:9",
+          "4:3",
+          "1:1",
+          "3:4",
+          "9:16"
+        ],
+        "audio": true,
+        "frames": [
+          "first_frame",
+          "last_frame"
+        ],
+        "refs": {
+          "minImages": 0,
+          "maxImages": 50,
+          "maxVideos": 10,
+          "maxVideoTotalSec": 45,
+          "maxAudio": 10,
+          "maxAudioSec": 45,
+          "maxImageMB": 30,
+          "minImageSide": 240,
+          "maxImageSide": 8000,
+          "maxImageAspect": 8,
+          "minClipSec": 2,
+          "maxVideoMB": 200,
+          "maxAudioMB": 15,
+          "videoCountsTowardDuration": false,
+          "totalBudgetSec": 0,
+          "framesExclusiveWithRefs": true
+        },
+        "watermark": true,
+        "seed": false
+      },
+      "pricing": {
+        "perSecond": {
+          "480P": 0.068,
+          "720P": 0.14,
+          "1080P": 0.28
+        }
+      },
+      "notes": "The faster HappyWan with the same capabilities, at a higher price. All-in-one reference video: text-to-video, first and/or last frame, and reference-to-video, 2–45s or smart duration, audio on by default (same price with or without it). Up to 50 reference images (240–8000px per side, up to 8:1, 30MB — rescaled at submit); frames cannot be mixed with reference media. Prompts up to 25,000 characters. There is no seed or prompt rewriting upstream, so Seed and Retry on fail are not offered. Reference video and audio: up to 10 clips each, 2–45s per clip and 45s combined; they do not shorten the output. Upstream also bills input video seconds, which this estimate leaves out."
+    },
+    {
+      "id": "happywan-tokenplan",
+      "label": "HappyWan (Token Plan)",
+      "kind": "video",
+      "provider": "tokenplan",
+      "enabled": true,
+      "policy": {
+        "durations": {
+          "min": 2,
+          "max": 45
+        },
+        "longestDurationOnly": [],
+        "firstFrameRequired": false,
+        "maxPromptChars": 25000,
+        "smartDuration": true,
+        "resolutions": [
+          "480P",
+          "720P",
+          "1080P"
+        ],
+        "ratios": [
+          "adaptive",
+          "21:9",
+          "16:9",
+          "4:3",
+          "1:1",
+          "3:4",
+          "9:16"
+        ],
+        "audio": true,
+        "frames": [
+          "first_frame",
+          "last_frame"
+        ],
+        "refs": {
+          "minImages": 0,
+          "maxImages": 50,
+          "maxVideos": 0,
+          "maxVideoTotalSec": 0,
+          "maxAudio": 0,
+          "maxAudioSec": 0,
+          "maxImageMB": 30,
+          "minImageSide": 240,
+          "maxImageSide": 8000,
+          "maxImageAspect": 8,
+          "minClipSec": 2,
+          "maxVideoMB": 0,
+          "maxAudioMB": 0,
+          "videoCountsTowardDuration": false,
+          "totalBudgetSec": 0,
+          "framesExclusiveWithRefs": true
+        },
+        "watermark": true,
+        "seed": false
+      },
+      "pricing": {
+        "perSecond": {
+          "480P": 0.05,
+          "720P": 0.1,
+          "1080P": 0.2
+        }
+      },
+      "notes": "All-in-one reference video: text-to-video, first and/or last frame, and reference-to-video, 2–45s or smart duration, audio on by default (same price with or without it). Up to 50 reference images (240–8000px per side, up to 8:1, 30MB — rescaled at submit); frames cannot be mixed with reference media. Prompts up to 25,000 characters. There is no seed or prompt rewriting upstream, so Seed and Retry on fail are not offered. Images only here: Token Plan takes media as URLs or Base64, not the temporary uploads GenForge uses for video and audio, so use the DashScope HappyWan for reference video or audio. Runs on the Token Plan subscription and bills Credits, not dollars — the USD figures here are Singapore pay-as-you-go equivalents.",
+      "upstreamId": "happywan"
     },
     {
       "id": "happyhorse-1.1-t2v",
@@ -330,6 +528,59 @@
         }
       },
       "notes": "Reference-to-video with 1–9 images (shortest side at least 400px, ratio between 1:2.5 and 2.5:1, up to 20MB each — smaller images are upscaled automatically at submit), bound in the prompt as [Image 1], [Image 2]… exactly like the character chips do. Reference images never shorten the output — HappyHorse has no reference-video budget. Upstream adds a Happy Horse watermark unless it is turned off. Runs on the Token Plan subscription and bills Credits, not dollars — the USD figures here are Singapore pay-as-you-go equivalents."
+    },
+    {
+      "id": "happyhorse-1.0-video-edit",
+      "label": "HappyHorse 1.0 Video Edit",
+      "kind": "video",
+      "provider": "alibaba",
+      "enabled": true,
+      "policy": {
+        "durations": {
+          "min": 3,
+          "max": 15
+        },
+        "longestDurationOnly": [],
+        "firstFrameRequired": false,
+        "maxPromptChars": 5000,
+        "smartDuration": false,
+        "resolutions": [
+          "720P",
+          "1080P"
+        ],
+        "ratios": [
+          "adaptive"
+        ],
+        "audio": false,
+        "frames": [],
+        "refs": {
+          "minImages": 0,
+          "maxImages": 5,
+          "maxVideos": 1,
+          "maxVideoTotalSec": 60,
+          "maxAudio": 0,
+          "maxAudioSec": 0,
+          "maxImageMB": 20,
+          "minImageSide": 300,
+          "maxImageSide": 0,
+          "maxImageAspect": 2.5,
+          "minClipSec": 3,
+          "maxVideoMB": 100,
+          "maxAudioMB": 0,
+          "videoCountsTowardDuration": false,
+          "totalBudgetSec": 0,
+          "framesExclusiveWithRefs": true
+        },
+        "watermark": true,
+        "seed": true
+      },
+      "pricing": {
+        "perSecond": {
+          "720P": 0.14,
+          "1080P": 0.24
+        }
+      },
+      "notes": "Edit-only: one source video (3–60s, MP4 or MOV, short side at least 360px, between 1:2.5 and 2.5:1, up to 100MB) plus up to 5 reference images (at least 300px, between 1:2.5 and 2.5:1, up to 20MB). Only the first 15 seconds of the source are used, and the output matches that length. No aspect ratio or duration setting; choose whether to keep the source audio. Upstream adds a Happy Horse watermark unless it is turned off, and also bills the input video seconds, which this estimate leaves out. Prompts up to 5,000 characters."
     },
     {
       "id": "alibaba/happyhorse-1.1",

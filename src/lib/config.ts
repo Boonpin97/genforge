@@ -2,12 +2,15 @@ import { promises as fs } from "fs";
 import path from "path";
 import {
   DEFAULT_BASE_URLS,
+  DEFAULT_DEFAULTS,
   DEFAULT_MODELS,
   DEFAULT_ROLES,
   PROVIDER_LABELS,
   blankModel,
   defaultConfig,
   resolveProvider,
+  type CustomApi,
+  type DefaultModels,
   type GenforgeConfig,
   type ModelEntry,
   type ModelKind,
@@ -15,9 +18,15 @@ import {
   type PublicConfig,
   type PublicModel,
   type Roles,
+  type ServiceId,
 } from "./model-catalog";
 import { ApiErrorLike } from "./errors";
-import { sanitizePolicy, sanitizePricing } from "./model-sanitize";
+import {
+  sanitizeCustomApi,
+  sanitizePolicy,
+  sanitizePricing,
+  sanitizeTemplate,
+} from "./model-sanitize";
 
 export const CONFIG_FILE = "genforge.config.json";
 
@@ -39,8 +48,15 @@ const NOW_VISION_IDS = ["qwen3.8-max", "qwen3.8-flash"];
 const RETIRED_QWENCLOUD_NOTE =
   "First and last frame mode needs the QwenCloud endpoint, and frames cannot";
 
+function storedApi(stored: ModelEntry) {
+  if (stored.provider !== "custom" || !isObj(stored.api)) return undefined;
+  const api = stored.api as unknown as Record<string, unknown>;
+  if (typeof api.customApi !== "string" || !api.customApi) return undefined;
+  return { customApi: api.customApi, template: sanitizeTemplate(api.template, stored.kind) };
+}
+
 function mergeModel(def: ModelEntry | undefined, stored: ModelEntry): ModelEntry {
-  const base = def ?? blankModel(stored.kind, stored.id, stored.label);
+  const base = def ?? blankModel(stored.kind, stored.id, stored.label, storedApi(stored));
   return {
     ...base,
     label: typeof stored.label === "string" && stored.label ? stored.label : base.label,
@@ -116,6 +132,16 @@ export function normalize(raw: unknown): GenforgeConfig {
   for (const s of storedModels)
     if (!DEFAULT_MODELS.some((d) => d.id === s.id))
       models.push(mergeModel(undefined, s));
+  const customApis: CustomApi[] = [];
+  if (Array.isArray(raw.customApis))
+    for (const x of raw.customApis) {
+      const api = sanitizeCustomApi(x);
+      if (api && !customApis.some((a) => a.id === api.id)) customApis.push(api);
+    }
+  const defaults: DefaultModels = { ...DEFAULT_DEFAULTS };
+  if (isObj(raw.defaults))
+    for (const k of ["video", "image"] as const)
+      if (typeof raw.defaults[k] === "string" && raw.defaults[k]) defaults[k] = raw.defaults[k] as string;
   const roles: Roles = { ...DEFAULT_ROLES };
   if (isObj(raw.roles))
     for (const k of Object.keys(roles) as (keyof Roles)[])
@@ -125,7 +151,9 @@ export function normalize(raw: unknown): GenforgeConfig {
   return {
     version: 2,
     providers,
+    customApis,
     roles,
+    defaults,
     models,
   };
 }
@@ -189,12 +217,29 @@ export function hasKey(c: GenforgeConfig, p: ProviderId): boolean {
   return Boolean(c.providers[p].apiKey);
 }
 
-export function modelProvider(c: GenforgeConfig, m: ModelEntry): ProviderId {
+export function modelProvider(c: GenforgeConfig, m: ModelEntry): ServiceId {
   return resolveProvider(m);
 }
 
+export function customApiFor(c: GenforgeConfig, m: ModelEntry): CustomApi | undefined {
+  if (m.provider !== "custom" || !m.api) return undefined;
+  return c.customApis.find((a) => a.id === m.api!.customApi);
+}
+
+export function serviceReady(c: GenforgeConfig, m: ModelEntry): boolean {
+  const p = modelProvider(c, m);
+  if (p === "custom") return Boolean(customApiFor(c, m)?.baseUrl);
+  return hasKey(c, p);
+}
+
+export function serviceLabel(c: GenforgeConfig, m: ModelEntry): string {
+  const p = modelProvider(c, m);
+  if (p === "custom") return customApiFor(c, m)?.label ?? "custom API";
+  return PROVIDER_LABELS[p];
+}
+
 export function isAvailable(c: GenforgeConfig, m: ModelEntry): boolean {
-  return m.enabled && hasKey(c, modelProvider(c, m));
+  return m.enabled && serviceReady(c, m);
 }
 
 export async function getModel(id: string): Promise<ModelEntry | undefined> {
@@ -217,11 +262,12 @@ export async function requireModel<K extends ModelKind>(
       "ModelDisabled",
       `${m.label} is turned off. Enable it on the Models page.`
     );
-  const p = modelProvider(c, m);
-  if (!hasKey(c, p))
+  if (!serviceReady(c, m))
     throw new ApiErrorLike(
       "MissingConfig",
-      `${m.label} needs the ${PROVIDER_LABELS[p]} API key. Add it on the Models page.`
+      modelProvider(c, m) === "custom"
+        ? `${m.label} uses a custom API that is missing or has no base URL. Fix it on the Models page.`
+        : `${m.label} needs the ${serviceLabel(c, m)} API key. Add it on the Models page.`
     );
   return m as Extract<ModelEntry, { kind: K }>;
 }
@@ -275,7 +321,13 @@ export function toPublic(c: GenforgeConfig): PublicConfig {
   }));
   return {
     providers,
+    customApis: c.customApis.map(({ apiKey, ...rest }) => ({
+      ...rest,
+      hasKey: Boolean(apiKey),
+      last4: apiKey ? apiKey.slice(-4) : null,
+    })),
     roles: c.roles,
+    defaults: c.defaults,
     models,
   };
 }

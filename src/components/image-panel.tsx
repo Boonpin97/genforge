@@ -157,6 +157,7 @@ export default function ImagePanel({
   reuse,
   projectId,
   models,
+  defaultModel,
 }: {
   onSubmit: (payload: ImageSubmitPayload) => Promise<boolean>;
   promptInjection?: { text: string; nonce: number } | null;
@@ -164,10 +165,11 @@ export default function ImagePanel({
   reuse: { settings: ImageSettings; nonce: number } | null;
   projectId: string | null;
   models: PublicImageModel[];
+  defaultModel?: string;
 }) {
   const [prompt, setPrompt] = useState("");
   const [negativePrompt, setNegativePrompt] = useState("");
-  const [modelChoice, setModel] = useState("qwen-image-3.0");
+  const [modelChoice, setModel] = useState("");
   const [size, setSize] = useState("1333*750");
   const [n, setN] = useState(1);
   const [promptExtend, setPromptExtend] = useState(false);
@@ -178,7 +180,11 @@ export default function ImagePanel({
   const [preparing, setPreparing] = useState(false);
 
   const loading = items.some((i) => i.state === "loading");
-  const entry = models.find((m) => m.id === modelChoice) ?? models[0] ?? null;
+  const entry =
+    models.find((m) => m.id === modelChoice) ??
+    models.find((m) => m.id === defaultModel) ??
+    models[0] ??
+    null;
   const model = entry?.id ?? modelChoice;
   const policy = entry?.policy ?? FALLBACK_POLICY;
   const MAX_IMAGES = policy.maxRefs;
@@ -192,9 +198,10 @@ export default function ImagePanel({
 
   useEffect(() => {
     if (!models.length || models.some((m) => m.id === modelChoice)) return;
-    const raf = requestAnimationFrame(() => setModel(models[0].id));
+    const target = models.find((m) => m.id === defaultModel)?.id ?? models[0].id;
+    const raf = requestAnimationFrame(() => setModel(target));
     return () => cancelAnimationFrame(raf);
-  }, [models, modelChoice]);
+  }, [models, modelChoice, defaultModel]);
 
   const sizesKey = policy.sizes.join("|");
   const maxN = policy.maxN;

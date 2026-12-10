@@ -7,6 +7,8 @@ import {
   tokenplan,
 } from "@/lib/dashscope";
 import { openrouter } from "@/lib/openrouter";
+import { pollCustom } from "@/lib/custom-api";
+import { decodeCustomTask } from "@/lib/custom-task";
 import { getModel } from "@/lib/config";
 import { estimateVideo, priced } from "@/lib/estimate";
 import type { TaskStatus, VideoUsage } from "@/lib/types";
@@ -72,6 +74,47 @@ export async function GET(
   const pollEntry = pollModel
     ? await getModel(pollModel).catch(() => undefined)
     : undefined;
+
+  if (provider === "custom") {
+    const t = decodeCustomTask(id);
+    if (!t || !pollEntry || pollEntry.provider !== "custom")
+      return NextResponse.json(
+        { error: { code: "UnknownTask", message: "This custom-API task or its model is no longer available." } },
+        { status: 400 }
+      );
+    try {
+      const p = t.result
+        ? { status: "succeeded" as const, result: t.result, cost: null }
+        : await pollCustom(pollEntry, t.poll!);
+      const status: TaskStatus = p.status === "running" ? "running" : p.status;
+      return NextResponse.json({
+        status,
+        rawStatus: p.status,
+        videoUrl: p.status === "succeeded" ? p.result : null,
+        usage: null,
+        requestId: null,
+        estimate:
+          p.status === "succeeded"
+            ? priced(
+                pollEntry,
+                p.cost ??
+                  estimateVideo(pollEntry, {
+                    seconds: Number(sp.get("duration")) || undefined,
+                    resolution,
+                    audio,
+                  })
+              )
+            : null,
+        error: p.status === "failed" ? p.error : null,
+      });
+    } catch (err) {
+      const e =
+        err instanceof ApiErrorLike
+          ? err.toApiError()
+          : { code: "InternalError", message: err instanceof Error ? err.message : String(err) };
+      return NextResponse.json({ error: e }, { status: 500 });
+    }
+  }
 
   if (provider === "openrouter") {
     try {

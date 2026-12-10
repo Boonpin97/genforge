@@ -3,9 +3,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Btn, Chip, Field, Panel, Seg, Select, TextInput, Toggle } from "./ui";
+import { CustomApiCard, NewCustomApi, TemplateEditor } from "./custom-apis";
+import { templateProblems } from "@/lib/custom-api-shared";
 import {
   PROVIDER_LABELS,
   policySummary,
+  type ApiTemplate,
   type ModelEntry,
   type ModelKind,
   type ModelPricing,
@@ -17,6 +20,8 @@ import {
 type SaveBody = {
   providers?: Partial<Record<ProviderId, { apiKey?: string | null; baseUrl?: string }>>;
   roles?: Partial<PublicConfig["roles"]>;
+  defaults?: Partial<PublicConfig["defaults"]>;
+  customApis?: Record<string, unknown>[];
   models?: Record<string, unknown>[];
   add?: Record<string, unknown>;
 };
@@ -27,13 +32,15 @@ const KIND_LABELS: Record<ModelKind, string> = {
   text: "Writing",
 };
 
+const KEY_MASK = "*******************************************";
+
 const PROVIDER_HINTS: Record<ProviderId, string> = {
   dashscope:
     "Runs Wan video, Qwen Image and the Qwen writing models. Keys are region-locked: Singapore keys use dashscope-intl.aliyuncs.com, Beijing keys use dashscope.aliyuncs.com.",
   openrouter:
     "One key for every non-Qwen model: Veo, Kling, Seedance, Hailuo, Runway, Grok, Nano Banana, GPT Image, FLUX, Claude, GPT, Gemini and more.",
   tokenplan:
-    "Model Studio's Token Plan subscription (Singapore only), billed in Credits from a monthly quota instead of dollars. Keys start with sk-sp- and only work with the Token Plan base URL — they are not interchangeable with pay-as-you-go DashScope keys. Runs HappyHorse video, Wan 2.7 Image Pro and Qwen 3.8 Max; qwen-image-2.0-pro needs the Team Edition. Alibaba limits the plan to interactive use in AI tools, so heavy backend use risks suspension.",
+    "Model Studio's Token Plan subscription (Singapore only), billed in Credits from a monthly quota instead of dollars. Keys start with sk-sp- and only work with the Token Plan base URL — they are not interchangeable with pay-as-you-go DashScope keys. Runs HappyWan and HappyHorse video, Wan 2.7 Image Pro and Qwen 3.8 Max; qwen-image-2.0-pro needs the Team Edition. Alibaba limits the plan to interactive use in AI tools, so heavy backend use risks suspension.",
 };
 
 function priceLine(m: ModelEntry): string {
@@ -392,7 +399,10 @@ function ProviderCard({
   onSave: (body: SaveBody) => Promise<boolean>;
   extra?: React.ReactNode;
 }) {
-  const [key, setKey] = useState("");
+  const [draft, setDraft] = useState<string | null>(null);
+  const masked = draft === null && info.hasKey;
+  const key = draft ?? (info.hasKey ? KEY_MASK : "");
+  const newKey = draft === null ? "" : draft.replace(/\*/g, "").trim();
   const [url, setUrl] = useState(info.baseUrl);
   const [test, setTest] = useState<{ ok: boolean; message: string } | null>(null);
   const [testing, setTesting] = useState(false);
@@ -436,11 +446,17 @@ function ProviderCard({
       <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2 items-end">
         <Field label={info.hasKey ? "Replace the key" : "API key"}>
           <TextInput
-            type="password"
+            type={masked ? "text" : "password"}
             autoComplete="off"
             spellCheck={false}
             value={key}
-            onChange={(e) => setKey(e.target.value)}
+            onFocus={(e) => {
+              if (masked) e.currentTarget.select();
+            }}
+            onBlur={() => {
+              if (draft !== null && !draft.trim()) setDraft(null);
+            }}
+            onChange={(e) => setDraft(e.target.value.replace(/\*/g, ""))}
             placeholder={info.hasKey ? "Paste a new key to replace it" : "Paste your key"}
             className="font-mono"
           />
@@ -448,10 +464,10 @@ function ProviderCard({
         <Btn
           size="md"
           variant="subtle"
-          disabled={busy || !key.trim()}
+          disabled={busy || !newKey}
           onClick={async () => {
-            if (await onSave({ providers: { [id]: { apiKey: key.trim() } } })) {
-              setKey("");
+            if (await onSave({ providers: { [id]: { apiKey: newKey } } })) {
+              setDraft(null);
               setTest(null);
             }
           }}
@@ -489,6 +505,7 @@ function ProviderCard({
             disabled={busy}
             onClick={() => {
               setTest(null);
+              setDraft(null);
               void onSave({ providers: { [id]: { apiKey: null } } });
             }}
           >
@@ -515,15 +532,20 @@ function ModelRow({
   onSave: (body: SaveBody) => Promise<boolean>;
 }) {
   const [editing, setEditing] = useState(false);
+  const [editingApi, setEditingApi] = useState(false);
+  const [tpl, setTpl] = useState<ApiTemplate | null>(m.api?.template ?? null);
   const [askKey, setAskKey] = useState(false);
   const [key, setKey] = useState("");
-  const provider = m.resolvedProvider;
-  const keyed = cfg.providers[provider].hasKey;
+  const rp = m.resolvedProvider;
+  const customApi = rp === "custom" ? cfg.customApis.find((a) => a.id === m.api?.customApi) : undefined;
+  const provider: ProviderId = rp === "custom" ? "dashscope" : rp;
+  const keyed = rp === "custom" ? Boolean(customApi?.baseUrl) : cfg.providers[provider].hasKey;
+  const serviceName = rp === "custom" ? customApi?.label ?? "Missing custom API" : PROVIDER_LABELS[provider];
   const price = priceLine(m);
 
   async function toggle(on: boolean) {
     if (on && !keyed) {
-      setAskKey(true);
+      if (rp !== "custom") setAskKey(true);
       return;
     }
     await onSave({ models: [{ id: m.id, enabled: on }] });
@@ -537,7 +559,7 @@ function ModelRow({
           {m.id}
         </span>
         <span className="self-center text-2xs text-muted rounded-full border border-line px-2 py-0.5">
-          {PROVIDER_LABELS[provider]}
+          {serviceName}
         </span>
         {m.custom && (
           <span className="self-center text-2xs text-accent bg-accent/15 rounded-full px-2 py-0.5">
@@ -556,10 +578,22 @@ function ModelRow({
         )}
         {m.enabled && !keyed && (
           <span className="self-center text-2xs text-danger bg-danger/10 rounded-full px-2 py-0.5">
-            Needs a {PROVIDER_LABELS[provider]} key
+            {rp === "custom" ? "Its custom API is missing" : `Needs a ${PROVIDER_LABELS[provider]} key`}
           </span>
         )}
         <div className="ml-auto flex gap-1.5">
+          {rp === "custom" && (
+            <Btn
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setTpl(m.api?.template ?? null);
+                setEditingApi((e) => !e);
+              }}
+            >
+              {editingApi ? "Close" : "Edit request"}
+            </Btn>
+          )}
           <Btn size="sm" variant="ghost" onClick={() => setEditing((e) => !e)}>
             {editing ? "Close" : "Edit limits"}
           </Btn>
@@ -580,6 +614,26 @@ function ModelRow({
         <p className="pl-12 font-mono text-2xs text-muted">est. {price}</p>
       )}
       {m.notes && <p className="pl-12 mt-1 text-2xs text-muted leading-snug">{m.notes}</p>}
+      {editingApi && tpl && (
+        <div className="pl-12">
+          <TemplateEditor kind={m.kind} baseUrl={customApi?.baseUrl ?? ""} value={tpl} onChange={setTpl} />
+          <div className="mt-3 flex gap-2">
+            <Btn
+              size="md"
+              variant="subtle"
+              disabled={busy || templateProblems(tpl, m.kind).length > 0}
+              onClick={async () => {
+                if (await onSave({ models: [{ id: m.id, template: tpl }] })) setEditingApi(false);
+              }}
+            >
+              Save request
+            </Btn>
+            <Btn size="md" variant="ghost" onClick={() => setEditingApi(false)}>
+              Cancel
+            </Btn>
+          </div>
+        </div>
+      )}
       {askKey && !keyed && (
         <div className="mt-3 ml-12 border border-warn/35 bg-warn/10 rounded-md p-3">
           <p className="text-xs text-warn mb-2">
@@ -831,6 +885,10 @@ export default function ModelsPage() {
     (m) => m.kind === kind && (filter === "all" || m.enabled)
   );
   const textModels = (cfg?.models || []).filter((m) => m.kind === "text");
+  const kindOptions = (k: "video" | "image", current: string) =>
+    (cfg?.models || [])
+      .filter((m) => m.kind === k && (m.available || m.id === current))
+      .map((m) => ({ value: m.id, label: m.available ? m.label : `${m.label} (off)` }));
   const roleOptions = (vision: boolean, current: string) =>
     textModels
       .filter((m) => (m.available || m.id === current) && (!vision || (m.kind === "text" && m.policy.vision)))
@@ -898,7 +956,53 @@ export default function ModelsPage() {
               </div>
             </Panel>
 
-            <Panel title="Models" step="02">
+            <Panel title="Custom APIs" step="02">
+              <p className="text-xs text-muted mb-3 max-w-[75ch]">
+                Bring a model from any other service. Describe how to call it — the request
+                body with placeholders, and where the image, video or text is in the answer —
+                and it shows up in the tabs like the built-in models. Video and audio
+                references are not sent to custom APIs; images are, as data URLs.
+              </p>
+              <div className="flex flex-col gap-3">
+                {cfg.customApis.map((a) => (
+                  <CustomApiCard key={a.id} api={a} models={cfg.models} busy={busy} onSave={save} />
+                ))}
+                <NewCustomApi busy={busy} onSave={save} />
+              </div>
+            </Panel>
+
+            <Panel title="Default models" step="03">
+              <p className="text-xs text-muted mb-3">
+                What each tab starts on when it has nothing remembered — a new tab, a new
+                project, or when the model it last used is turned off. A model you pick in a
+                tab stays picked there.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <Field label="Video">
+                  <Select
+                    value={cfg.defaults.video}
+                    onChange={(v) => void save({ defaults: { video: v } })}
+                    options={kindOptions("video", cfg.defaults.video)}
+                  />
+                </Field>
+                <Field label="Image">
+                  <Select
+                    value={cfg.defaults.image}
+                    onChange={(v) => void save({ defaults: { image: v } })}
+                    options={kindOptions("image", cfg.defaults.image)}
+                  />
+                </Field>
+                <Field label="Writing" hint="Director">
+                  <Select
+                    value={cfg.roles.director}
+                    onChange={(v) => void save({ roles: { director: v } })}
+                    options={roleOptions(false, cfg.roles.director)}
+                  />
+                </Field>
+              </div>
+            </Panel>
+
+            <Panel title="Models" step="04">
               <div className="flex flex-wrap items-center gap-3 mb-2">
                 <Seg
                   value={kind}
@@ -940,7 +1044,7 @@ export default function ModelsPage() {
               />
             </Panel>
 
-            <Panel title="Writing roles" step="03">
+            <Panel title="Writing roles" step="05">
               <p className="text-xs text-muted mb-3">
                 Which writing model does each job. Only models that are on and have a key
                 are listed; if a pick is turned off, the first available one is used.

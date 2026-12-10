@@ -9,7 +9,7 @@ const DATA_DIR = path.join(process.cwd(), "data", "assets");
 const INDEX_FILE = path.join(DATA_DIR, "index.json");
 const MAX_FILE_BYTES = 300 * 1024 * 1024;
 const ID_RE = /^[A-Za-z0-9_-]{6,64}$/;
-const POLL_PROVIDERS: PollProvider[] = ["dashscope", "qwencloud", "tokenplan", "openrouter"];
+const POLL_PROVIDERS: PollProvider[] = ["dashscope", "qwencloud", "tokenplan", "openrouter", "custom"];
 
 function readIndex(): Promise<StoredAsset[]> {
   return readJsonArray<StoredAsset>(INDEX_FILE);

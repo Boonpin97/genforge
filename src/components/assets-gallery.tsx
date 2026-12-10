@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import TaskCard from "./task-card";
+import TaskCard, { type EditVideoSource } from "./task-card";
 import { ASSET_DND } from "./drop-zone";
 import {
   copyFileToClipboard,
@@ -366,6 +366,7 @@ function sortRank(t: TaskRecord): number {
 export default function AssetsGallery({
   tasks,
   onReuse,
+  onEditVideo,
   onDelete,
   onToggleHidden,
   onTogglePinned,
@@ -375,6 +376,7 @@ export default function AssetsGallery({
   onUploaded,
 }: {
   tasks: TaskRecord[];
+  onEditVideo?: (src: EditVideoSource) => void;
   onStopRetry?: (task: TaskRecord) => Promise<void>;
   onReuse: (task: TaskRecord) => void;
   onDelete?: (task: TaskRecord) => void;
@@ -693,6 +695,14 @@ export default function AssetsGallery({
               onStopRetry={onStopRetry}
               projectId={projectId}
               onUploaded={onUploaded}
+              onEditVideo={
+                onEditVideo
+                  ? (src) => {
+                      onEditVideo(src);
+                      setSelectedId(null);
+                    }
+                  : undefined
+              }
               onReuse={
                 selected.settings
                   ? (t) => {

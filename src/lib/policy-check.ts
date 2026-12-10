@@ -36,7 +36,7 @@ export function checkVideo(
   const p = m.policy;
   const count = (t: MediaPayload["type"]) => req.media.filter((x) => x.type === t).length;
   const images = count("reference_image");
-  const videos = count("reference_video");
+  const videos = count("reference_video") + count("video");
   const audios = count("reference_audio");
   const first = count("first_frame");
   const last = count("last_frame");
@@ -88,11 +88,11 @@ export function checkVideo(
     }
   if (p.refs.minClipSec)
     for (const x of req.media) {
-      if (x.type !== "reference_video" && x.type !== "reference_audio") continue;
+      if (x.type !== "reference_video" && x.type !== "reference_audio" && x.type !== "video") continue;
       const sec = Number(x.durationSec) || 0;
       if (sec > 0 && sec < p.refs.minClipSec)
         fail(
-          `A reference ${x.type === "reference_video" ? "video" : "audio"} clip is ${sec.toFixed(1)}s; ${m.label} needs clips of at least ${p.refs.minClipSec}s.`
+          `A reference ${x.type === "reference_audio" ? "audio" : "video"} clip is ${sec.toFixed(1)}s; ${m.label} needs clips of at least ${p.refs.minClipSec}s.`
         );
     }
 
