@@ -1,4 +1,7 @@
 import { lookup } from "node:dns/promises";
+import type { LookupAddress, LookupOptions } from "node:dns";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { BlockList, isIP } from "node:net";
 import { customApiFor, readConfig } from "./config";
 import { ApiErrorLike } from "./errors";
@@ -48,16 +51,73 @@ const PRIVATE = (() => {
   return list;
 })();
 
-async function isPrivateHost(hostname: string): Promise<boolean> {
-  const host = hostname.replace(/^[|]$/g, "").toLowerCase();
-  if (host === "localhost" || host.endsWith(".localhost")) return true;
-  let addrs: { address: string; family: number }[];
-  try {
-    addrs = isIP(host) ? [{ address: host, family: isIP(host) }] : await lookup(host, { all: true, verbatim: true });
-  } catch {
-    return true;
-  }
-  return addrs.length === 0 || addrs.some((a) => PRIVATE.check(a.address, a.family === 6 ? "ipv6" : "ipv4"));
+const MAX_POLL_BYTES = 5 * 1024 * 1024;
+
+function isPrivateAddress(address: string, family: number): boolean {
+  return PRIVATE.check(address, family === 6 ? "ipv6" : "ipv4");
+}
+
+function bareHost(hostname: string): string {
+  return hostname.toLowerCase().replace(/^\[/, "").replace(/\]$/, "");
+}
+
+function publicLookup(
+  hostname: string,
+  options: LookupOptions,
+  callback: (err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void
+) {
+  const host = bareHost(hostname);
+  const refuse = () => {
+    const err: NodeJS.ErrnoException = new Error(`${host} resolves to a local or private address`);
+    err.code = "EPRIVATEADDR";
+    callback(err, "");
+  };
+  if (host === "localhost" || host.endsWith(".localhost")) return refuse();
+  lookup(host, { all: true, verbatim: true })
+    .then((addrs) => {
+      if (addrs.length === 0 || addrs.some((a) => isPrivateAddress(a.address, a.family))) return refuse();
+      if (options.all) return callback(null, addrs);
+      callback(null, addrs[0].address, addrs[0].family);
+    })
+    .catch((err) => callback(err, ""));
+}
+
+function sendPinned(url: string): Promise<{ status: number; body: unknown }> {
+  const target = new URL(url);
+  const host = bareHost(target.hostname);
+  const literal = isIP(host);
+  if (literal && isPrivateAddress(host, literal))
+    return Promise.reject(new ApiErrorLike("InvalidPollUrl", "The API gave a poll URL on a local or private address, which is not allowed."));
+  const request = target.protocol === "https:" ? httpsRequest : httpRequest;
+  return new Promise((resolve, reject) => {
+    const req = request(target, { method: "GET", lookup: publicLookup, timeout: TIMEOUT_MS }, (res) => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      res.on("data", (c: Buffer) => {
+        size += c.length;
+        if (size > MAX_POLL_BYTES) req.destroy(new Error("The poll response is too large"));
+        else chunks.push(c);
+      });
+      res.on("end", () => {
+        const text = Buffer.concat(chunks).toString("utf8");
+        let body: unknown = text;
+        try {
+          body = text ? JSON.parse(text) : {};
+        } catch {}
+        resolve({ status: res.statusCode ?? 0, body });
+      });
+      res.on("error", reject);
+    });
+    req.on("timeout", () => req.destroy(new Error("Timed out")));
+    req.on("error", (err: NodeJS.ErrnoException) =>
+      reject(
+        err.code === "EPRIVATEADDR"
+          ? new ApiErrorLike("InvalidPollUrl", "The API gave a poll URL on a local or private address, which is not allowed.")
+          : new ApiErrorLike("NetworkError", `Failed to reach ${target.host}: ${err.message}`)
+      )
+    );
+    req.end();
+  });
 }
 
 function urlFor(api: CustomApi, path: string): string {
@@ -180,24 +240,26 @@ export async function callCustom(
 export async function pollCustom(entry: ModelEntry, pollUrl: string): Promise<CustomPoll> {
   const api = await apiFor(entry);
   const t = entry.api!.template;
-  let sameOrigin = false;
-  let allowed = false;
+  let target: URL;
+  let base: URL;
   try {
-    const target = new URL(pollUrl);
-    const base = new URL(api.baseUrl);
-    sameOrigin = target.origin === base.origin;
-    allowed =
-      sameOrigin ||
-      ((target.protocol === "https:" || target.protocol === "http:") &&
-        ((await isPrivateHost(base.hostname)) || !(await isPrivateHost(target.hostname))));
-  } catch {}
-  if (!allowed)
-    return {
-      status: "failed",
-      error: { code: "InvalidPollUrl", message: "The API gave a poll URL on a local or private address, which is not allowed." },
-    };
-  const headers = sameOrigin ? headersFor(api, false) : {};
-  const res = await send(pollUrl, { method: "GET", headers });
+    target = new URL(pollUrl);
+    base = new URL(api.baseUrl);
+  } catch {
+    return { status: "failed", error: { code: "InvalidPollUrl", message: "The poll URL is not a valid address." } };
+  }
+  if (target.protocol !== "https:" && target.protocol !== "http:")
+    return { status: "failed", error: { code: "InvalidPollUrl", message: "The poll URL must use http or https." } };
+  let res: { status: number; body: unknown };
+  try {
+    if (target.origin === base.origin) res = await send(pollUrl, { method: "GET", headers: headersFor(api, false) });
+    else if (target.hostname === base.hostname) res = await send(pollUrl, { method: "GET", headers: {} });
+    else res = await sendPinned(pollUrl);
+  } catch (err) {
+    if (err instanceof ApiErrorLike && err.code === "InvalidPollUrl")
+      return { status: "failed", error: { code: err.code, message: err.message } };
+    throw err;
+  }
   if (res.status === 429 || res.status >= 500) return { status: "running" };
   if (res.status < 200 || res.status >= 300)
     return { status: "failed", error: errorOf(entry, res.status, res.body) };

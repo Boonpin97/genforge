@@ -5,6 +5,10 @@
       "apiKey": "",
       "baseUrl": "https://dashscope-intl.aliyuncs.com"
     },
+    "dsglobal": {
+      "apiKey": "",
+      "baseUrl": "https://dashscope-intl.aliyuncs.com"
+    },
     "openrouter": {
       "apiKey": "",
       "baseUrl": "https://openrouter.ai/api/v1"
@@ -152,6 +156,71 @@
         }
       },
       "notes": "Reference video length is taken out of the 30s total, so a 10s reference leaves 20s of output. Frames cannot be mixed with reference media. Images (references and frames) must be 240–8000px per side and no wider than 8:1 — smaller ones are upscaled and larger ones downscaled at submit. Reference video and audio clips must each be at least 1s (videos also at least 16fps and 240–4096px per side). Prompts up to 20,000 characters."
+    },
+    {
+      "id": "wan3.0-video-tokenplan",
+      "label": "Wan 3.0 (Token Plan)",
+      "kind": "video",
+      "provider": "tokenplan",
+      "enabled": false,
+      "policy": {
+        "durations": {
+          "min": 2,
+          "max": 30
+        },
+        "longestDurationOnly": [],
+        "firstFrameRequired": false,
+        "maxPromptChars": 20000,
+        "smartDuration": true,
+        "resolutions": [
+          "480P",
+          "720P",
+          "1080P"
+        ],
+        "ratios": [
+          "adaptive",
+          "21:9",
+          "16:9",
+          "4:3",
+          "1:1",
+          "3:4",
+          "9:16"
+        ],
+        "audio": true,
+        "frames": [
+          "first_frame",
+          "last_frame"
+        ],
+        "refs": {
+          "minImages": 0,
+          "maxImages": 10,
+          "maxVideos": 0,
+          "maxVideoTotalSec": 0,
+          "maxAudio": 0,
+          "maxAudioSec": 0,
+          "maxImageMB": 20,
+          "minImageSide": 240,
+          "maxImageSide": 8000,
+          "maxImageAspect": 8,
+          "minClipSec": 1,
+          "maxVideoMB": 0,
+          "maxAudioMB": 0,
+          "videoCountsTowardDuration": true,
+          "totalBudgetSec": 30,
+          "framesExclusiveWithRefs": true
+        },
+        "watermark": true,
+        "seed": true
+      },
+      "pricing": {
+        "perSecond": {
+          "480P": 0.05,
+          "720P": 0.1,
+          "1080P": 0.2
+        }
+      },
+      "notes": "Frames cannot be mixed with reference media. Images (references and frames) must be 240–8000px per side and no wider than 8:1 — smaller ones are upscaled and larger ones downscaled at submit. Prompts up to 20,000 characters. Images only here: Token Plan takes media as URLs or Base64, not the temporary uploads GenForge uses for video and audio, so use the DashScope Wan 3.0 for reference video, audio or editing. Runs on the Token Plan subscription and bills Credits, not dollars — the USD figures here are Singapore pay-as-you-go equivalents.",
+      "upstreamId": "wan3.0-video"
     },
     {
       "id": "happywan",
@@ -528,6 +597,638 @@
         }
       },
       "notes": "Reference-to-video with 1–9 images (shortest side at least 400px, ratio between 1:2.5 and 2.5:1, up to 20MB each — smaller images are upscaled automatically at submit), bound in the prompt as [Image 1], [Image 2]… exactly like the character chips do. Reference images never shorten the output — HappyHorse has no reference-video budget. Upstream adds a Happy Horse watermark unless it is turned off. Runs on the Token Plan subscription and bills Credits, not dollars — the USD figures here are Singapore pay-as-you-go equivalents."
+    },
+    {
+      "id": "happyhorse-1.1-t2v-dashscope",
+      "upstreamId": "happyhorse-1.1-t2v",
+      "label": "HappyHorse 1.1 (DashScope)",
+      "kind": "video",
+      "provider": "alibaba",
+      "enabled": false,
+      "policy": {
+        "durations": {
+          "min": 3,
+          "max": 15
+        },
+        "longestDurationOnly": [],
+        "firstFrameRequired": false,
+        "maxPromptChars": 0,
+        "smartDuration": false,
+        "resolutions": [
+          "480P",
+          "720P",
+          "1080P"
+        ],
+        "audio": false,
+        "watermark": true,
+        "seed": true,
+        "ratios": [
+          "16:9",
+          "9:16",
+          "1:1",
+          "4:3",
+          "3:4",
+          "4:5",
+          "5:4",
+          "9:21",
+          "21:9"
+        ],
+        "frames": [],
+        "refs": {
+          "minImages": 0,
+          "maxImages": 0,
+          "maxVideos": 0,
+          "maxVideoTotalSec": 0,
+          "maxAudio": 0,
+          "maxAudioSec": 0,
+          "maxImageMB": 20,
+          "minImageSide": 0,
+          "maxImageSide": 0,
+          "maxImageAspect": 2.5,
+          "minClipSec": 0,
+          "maxVideoMB": 0,
+          "maxAudioMB": 0,
+          "videoCountsTowardDuration": false,
+          "totalBudgetSec": 0,
+          "framesExclusiveWithRefs": false
+        }
+      },
+      "pricing": {
+        "perSecond": {
+          "480P": 0.07,
+          "720P": 0.14,
+          "1080P": 0.18
+        }
+      },
+      "notes": "Text-to-video only — HappyHorse takes no reference video or audio, so nothing is deducted from the output duration. Upstream adds a Happy Horse watermark unless it is turned off."
+    },
+    {
+      "id": "happyhorse-1.1-i2v-dashscope",
+      "upstreamId": "happyhorse-1.1-i2v",
+      "label": "HappyHorse 1.1 i2v (DashScope)",
+      "kind": "video",
+      "provider": "alibaba",
+      "enabled": false,
+      "policy": {
+        "durations": {
+          "min": 3,
+          "max": 15
+        },
+        "longestDurationOnly": [],
+        "firstFrameRequired": true,
+        "maxPromptChars": 0,
+        "smartDuration": false,
+        "resolutions": [
+          "480P",
+          "720P",
+          "1080P"
+        ],
+        "audio": false,
+        "watermark": true,
+        "seed": true,
+        "ratios": [
+          "adaptive"
+        ],
+        "frames": [
+          "first_frame"
+        ],
+        "refs": {
+          "minImages": 0,
+          "maxImages": 0,
+          "maxVideos": 0,
+          "maxVideoTotalSec": 0,
+          "maxAudio": 0,
+          "maxAudioSec": 0,
+          "maxImageMB": 20,
+          "minImageSide": 300,
+          "maxImageSide": 0,
+          "maxImageAspect": 2.5,
+          "minClipSec": 0,
+          "maxVideoMB": 0,
+          "maxAudioMB": 0,
+          "videoCountsTowardDuration": false,
+          "totalBudgetSec": 0,
+          "framesExclusiveWithRefs": false
+        }
+      },
+      "pricing": {
+        "perSecond": {
+          "480P": 0.07,
+          "720P": 0.14,
+          "1080P": 0.18
+        }
+      },
+      "notes": "Exactly one first-frame image (JPEG/PNG/WEBP, sides at least 300px — smaller frames are upscaled automatically at submit — ratio between 1:2.5 and 2.5:1, up to 20MB); the output follows the frame's aspect ratio, so there is no ratio choice. Upstream adds a Happy Horse watermark unless it is turned off."
+    },
+    {
+      "id": "happyhorse-1.1-r2v-dashscope",
+      "upstreamId": "happyhorse-1.1-r2v",
+      "label": "HappyHorse 1.1 r2v (DashScope)",
+      "kind": "video",
+      "provider": "alibaba",
+      "enabled": false,
+      "policy": {
+        "durations": {
+          "min": 3,
+          "max": 15
+        },
+        "longestDurationOnly": [],
+        "firstFrameRequired": false,
+        "maxPromptChars": 0,
+        "smartDuration": false,
+        "resolutions": [
+          "480P",
+          "720P",
+          "1080P"
+        ],
+        "audio": false,
+        "watermark": true,
+        "seed": true,
+        "ratios": [
+          "16:9",
+          "9:16",
+          "1:1",
+          "4:3",
+          "3:4",
+          "4:5",
+          "5:4",
+          "9:21",
+          "21:9"
+        ],
+        "frames": [],
+        "refs": {
+          "minImages": 1,
+          "maxImages": 9,
+          "maxVideos": 0,
+          "maxVideoTotalSec": 0,
+          "maxAudio": 0,
+          "maxAudioSec": 0,
+          "maxImageMB": 20,
+          "minImageSide": 400,
+          "maxImageSide": 0,
+          "maxImageAspect": 2.5,
+          "minClipSec": 0,
+          "maxVideoMB": 0,
+          "maxAudioMB": 0,
+          "videoCountsTowardDuration": false,
+          "totalBudgetSec": 0,
+          "framesExclusiveWithRefs": false
+        }
+      },
+      "pricing": {
+        "perSecond": {
+          "480P": 0.07,
+          "720P": 0.14,
+          "1080P": 0.18
+        }
+      },
+      "notes": "Reference-to-video with 1–9 images (shortest side at least 400px, ratio between 1:2.5 and 2.5:1, up to 20MB each — smaller images are upscaled automatically at submit), bound in the prompt as [Image 1], [Image 2]… exactly like the character chips do. Reference images never shorten the output — HappyHorse has no reference-video budget. Upstream adds a Happy Horse watermark unless it is turned off."
+    },
+    {
+      "id": "wan3.0-video-global",
+      "label": "Wan 3.0 (Global)",
+      "kind": "video",
+      "provider": "alibaba-global",
+      "enabled": false,
+      "policy": {
+        "durations": {
+          "min": 2,
+          "max": 30
+        },
+        "longestDurationOnly": [],
+        "firstFrameRequired": false,
+        "maxPromptChars": 20000,
+        "smartDuration": true,
+        "resolutions": [
+          "480P",
+          "720P",
+          "1080P"
+        ],
+        "ratios": [
+          "adaptive",
+          "21:9",
+          "16:9",
+          "4:3",
+          "1:1",
+          "3:4",
+          "9:16"
+        ],
+        "audio": true,
+        "frames": [
+          "first_frame",
+          "last_frame"
+        ],
+        "refs": {
+          "minImages": 0,
+          "maxImages": 10,
+          "maxVideos": 0,
+          "maxVideoTotalSec": 0,
+          "maxAudio": 0,
+          "maxAudioSec": 0,
+          "maxImageMB": 20,
+          "minImageSide": 240,
+          "maxImageSide": 8000,
+          "maxImageAspect": 8,
+          "minClipSec": 1,
+          "maxVideoMB": 0,
+          "maxAudioMB": 0,
+          "videoCountsTowardDuration": true,
+          "totalBudgetSec": 30,
+          "framesExclusiveWithRefs": true
+        },
+        "watermark": true,
+        "seed": true
+      },
+      "pricing": {
+        "perSecond": {
+          "480P": 0.041256,
+          "720P": 0.082513,
+          "1080P": 0.165025
+        }
+      },
+      "notes": "Frames cannot be mixed with reference media. Images (references and frames) must be 240–8000px per side and no wider than 8:1 — smaller ones are upscaled and larger ones downscaled at submit. Prompts up to 20,000 characters. Runs on the DashScope (Global) key: a Singapore workspace created with the Global deployment scope, priced lower than International because inference may run anywhere, including the Chinese mainland. Images and frames only until reference video and audio are verified on that key.",
+      "upstreamId": "wan3.0-video"
+    },
+    {
+      "id": "wan3.0-video-prime-global",
+      "label": "Wan 3.0 Prime (Global)",
+      "kind": "video",
+      "provider": "alibaba-global",
+      "enabled": false,
+      "policy": {
+        "durations": {
+          "min": 2,
+          "max": 30
+        },
+        "longestDurationOnly": [],
+        "firstFrameRequired": false,
+        "maxPromptChars": 20000,
+        "smartDuration": true,
+        "resolutions": [
+          "480P",
+          "720P",
+          "1080P"
+        ],
+        "ratios": [
+          "adaptive",
+          "21:9",
+          "16:9",
+          "4:3",
+          "1:1",
+          "3:4",
+          "9:16"
+        ],
+        "audio": true,
+        "frames": [
+          "first_frame",
+          "last_frame"
+        ],
+        "refs": {
+          "minImages": 0,
+          "maxImages": 10,
+          "maxVideos": 0,
+          "maxVideoTotalSec": 0,
+          "maxAudio": 0,
+          "maxAudioSec": 0,
+          "maxImageMB": 20,
+          "minImageSide": 240,
+          "maxImageSide": 8000,
+          "maxImageAspect": 8,
+          "minClipSec": 1,
+          "maxVideoMB": 0,
+          "maxAudioMB": 0,
+          "videoCountsTowardDuration": true,
+          "totalBudgetSec": 30,
+          "framesExclusiveWithRefs": true
+        },
+        "watermark": true,
+        "seed": true
+      },
+      "pricing": {
+        "perSecond": {
+          "480P": 0.0636,
+          "720P": 0.127199,
+          "1080P": 0.254399
+        }
+      },
+      "notes": "Frames cannot be mixed with reference media. Images (references and frames) must be 240–8000px per side and no wider than 8:1 — smaller ones are upscaled and larger ones downscaled at submit. Prompts up to 20,000 characters. Runs on the DashScope (Global) key: a Singapore workspace created with the Global deployment scope, priced lower than International because inference may run anywhere, including the Chinese mainland. Images and frames only until reference video and audio are verified on that key.",
+      "upstreamId": "wan3.0-video-prime"
+    },
+    {
+      "id": "happywan-global",
+      "label": "HappyWan (Global)",
+      "kind": "video",
+      "provider": "alibaba-global",
+      "enabled": false,
+      "policy": {
+        "durations": {
+          "min": 2,
+          "max": 45
+        },
+        "longestDurationOnly": [],
+        "firstFrameRequired": false,
+        "maxPromptChars": 25000,
+        "smartDuration": true,
+        "resolutions": [
+          "480P",
+          "720P",
+          "1080P"
+        ],
+        "ratios": [
+          "adaptive",
+          "21:9",
+          "16:9",
+          "4:3",
+          "1:1",
+          "3:4",
+          "9:16"
+        ],
+        "audio": true,
+        "frames": [
+          "first_frame",
+          "last_frame"
+        ],
+        "refs": {
+          "minImages": 0,
+          "maxImages": 50,
+          "maxVideos": 0,
+          "maxVideoTotalSec": 0,
+          "maxAudio": 0,
+          "maxAudioSec": 0,
+          "maxImageMB": 30,
+          "minImageSide": 240,
+          "maxImageSide": 8000,
+          "maxImageAspect": 8,
+          "minClipSec": 2,
+          "maxVideoMB": 0,
+          "maxAudioMB": 0,
+          "videoCountsTowardDuration": false,
+          "totalBudgetSec": 0,
+          "framesExclusiveWithRefs": true
+        },
+        "watermark": true,
+        "seed": false
+      },
+      "pricing": {
+        "perSecond": {
+          "480P": 0.05,
+          "720P": 0.1,
+          "1080P": 0.2
+        }
+      },
+      "notes": "All-in-one reference video: text-to-video, first and/or last frame, and reference-to-video, 2–45s or smart duration, audio on by default (same price with or without it). Up to 50 reference images (240–8000px per side, up to 8:1, 30MB — rescaled at submit); frames cannot be mixed with reference media. Prompts up to 25,000 characters. There is no seed or prompt rewriting upstream, so Seed and Retry on fail are not offered. No Global HappyWan price is published, so this estimate uses the International rates; check your bill. Runs on the DashScope (Global) key: a Singapore workspace created with the Global deployment scope, priced lower than International because inference may run anywhere, including the Chinese mainland. Images and frames only until reference video and audio are verified on that key.",
+      "upstreamId": "happywan"
+    },
+    {
+      "id": "happywan-prime-global",
+      "label": "HappyWan Prime (Global)",
+      "kind": "video",
+      "provider": "alibaba-global",
+      "enabled": false,
+      "policy": {
+        "durations": {
+          "min": 2,
+          "max": 45
+        },
+        "longestDurationOnly": [],
+        "firstFrameRequired": false,
+        "maxPromptChars": 25000,
+        "smartDuration": true,
+        "resolutions": [
+          "480P",
+          "720P",
+          "1080P"
+        ],
+        "ratios": [
+          "adaptive",
+          "21:9",
+          "16:9",
+          "4:3",
+          "1:1",
+          "3:4",
+          "9:16"
+        ],
+        "audio": true,
+        "frames": [
+          "first_frame",
+          "last_frame"
+        ],
+        "refs": {
+          "minImages": 0,
+          "maxImages": 50,
+          "maxVideos": 0,
+          "maxVideoTotalSec": 0,
+          "maxAudio": 0,
+          "maxAudioSec": 0,
+          "maxImageMB": 30,
+          "minImageSide": 240,
+          "maxImageSide": 8000,
+          "maxImageAspect": 8,
+          "minClipSec": 2,
+          "maxVideoMB": 0,
+          "maxAudioMB": 0,
+          "videoCountsTowardDuration": false,
+          "totalBudgetSec": 0,
+          "framesExclusiveWithRefs": true
+        },
+        "watermark": true,
+        "seed": false
+      },
+      "pricing": {
+        "perSecond": {
+          "480P": 0.068,
+          "720P": 0.14,
+          "1080P": 0.28
+        }
+      },
+      "notes": "The faster HappyWan with the same capabilities, at a higher price. All-in-one reference video: text-to-video, first and/or last frame, and reference-to-video, 2–45s or smart duration, audio on by default (same price with or without it). Up to 50 reference images (240–8000px per side, up to 8:1, 30MB — rescaled at submit); frames cannot be mixed with reference media. Prompts up to 25,000 characters. There is no seed or prompt rewriting upstream, so Seed and Retry on fail are not offered. No Global HappyWan price is published, so this estimate uses the International rates; check your bill. Runs on the DashScope (Global) key: a Singapore workspace created with the Global deployment scope, priced lower than International because inference may run anywhere, including the Chinese mainland. Images and frames only until reference video and audio are verified on that key.",
+      "upstreamId": "happywan-prime"
+    },
+    {
+      "id": "happyhorse-1.1-t2v-global",
+      "upstreamId": "happyhorse-1.1-t2v",
+      "label": "HappyHorse 1.1 (Global)",
+      "kind": "video",
+      "provider": "alibaba-global",
+      "enabled": false,
+      "policy": {
+        "durations": {
+          "min": 3,
+          "max": 15
+        },
+        "longestDurationOnly": [],
+        "firstFrameRequired": false,
+        "maxPromptChars": 0,
+        "smartDuration": false,
+        "resolutions": [
+          "480P",
+          "720P",
+          "1080P"
+        ],
+        "audio": false,
+        "watermark": true,
+        "seed": true,
+        "ratios": [
+          "16:9",
+          "9:16",
+          "1:1",
+          "4:3",
+          "3:4",
+          "4:5",
+          "5:4",
+          "9:21",
+          "21:9"
+        ],
+        "frames": [],
+        "refs": {
+          "minImages": 0,
+          "maxImages": 0,
+          "maxVideos": 0,
+          "maxVideoTotalSec": 0,
+          "maxAudio": 0,
+          "maxAudioSec": 0,
+          "maxImageMB": 20,
+          "minImageSide": 0,
+          "maxImageSide": 0,
+          "maxImageAspect": 2.5,
+          "minClipSec": 0,
+          "maxVideoMB": 0,
+          "maxAudioMB": 0,
+          "videoCountsTowardDuration": false,
+          "totalBudgetSec": 0,
+          "framesExclusiveWithRefs": false
+        }
+      },
+      "pricing": {
+        "perSecond": {
+          "480P": 0.07,
+          "720P": 0.14,
+          "1080P": 0.18
+        }
+      },
+      "notes": "Text-to-video only — HappyHorse takes no reference video or audio, so nothing is deducted from the output duration. Upstream adds a Happy Horse watermark unless it is turned off. Runs on the DashScope (Global) key: a Singapore workspace created with the Global deployment scope, priced lower than International because inference may run anywhere, including the Chinese mainland. Images and frames only until reference video and audio are verified on that key."
+    },
+    {
+      "id": "happyhorse-1.1-i2v-global",
+      "upstreamId": "happyhorse-1.1-i2v",
+      "label": "HappyHorse 1.1 i2v (Global)",
+      "kind": "video",
+      "provider": "alibaba-global",
+      "enabled": false,
+      "policy": {
+        "durations": {
+          "min": 3,
+          "max": 15
+        },
+        "longestDurationOnly": [],
+        "firstFrameRequired": true,
+        "maxPromptChars": 0,
+        "smartDuration": false,
+        "resolutions": [
+          "480P",
+          "720P",
+          "1080P"
+        ],
+        "audio": false,
+        "watermark": true,
+        "seed": true,
+        "ratios": [
+          "adaptive"
+        ],
+        "frames": [
+          "first_frame"
+        ],
+        "refs": {
+          "minImages": 0,
+          "maxImages": 0,
+          "maxVideos": 0,
+          "maxVideoTotalSec": 0,
+          "maxAudio": 0,
+          "maxAudioSec": 0,
+          "maxImageMB": 20,
+          "minImageSide": 300,
+          "maxImageSide": 0,
+          "maxImageAspect": 2.5,
+          "minClipSec": 0,
+          "maxVideoMB": 0,
+          "maxAudioMB": 0,
+          "videoCountsTowardDuration": false,
+          "totalBudgetSec": 0,
+          "framesExclusiveWithRefs": false
+        }
+      },
+      "pricing": {
+        "perSecond": {
+          "480P": 0.07,
+          "720P": 0.14,
+          "1080P": 0.18
+        }
+      },
+      "notes": "Exactly one first-frame image (JPEG/PNG/WEBP, sides at least 300px — smaller frames are upscaled automatically at submit — ratio between 1:2.5 and 2.5:1, up to 20MB); the output follows the frame's aspect ratio, so there is no ratio choice. Upstream adds a Happy Horse watermark unless it is turned off. Runs on the DashScope (Global) key: a Singapore workspace created with the Global deployment scope, priced lower than International because inference may run anywhere, including the Chinese mainland. Images and frames only until reference video and audio are verified on that key."
+    },
+    {
+      "id": "happyhorse-1.1-r2v-global",
+      "upstreamId": "happyhorse-1.1-r2v",
+      "label": "HappyHorse 1.1 r2v (Global)",
+      "kind": "video",
+      "provider": "alibaba-global",
+      "enabled": false,
+      "policy": {
+        "durations": {
+          "min": 3,
+          "max": 15
+        },
+        "longestDurationOnly": [],
+        "firstFrameRequired": false,
+        "maxPromptChars": 0,
+        "smartDuration": false,
+        "resolutions": [
+          "480P",
+          "720P",
+          "1080P"
+        ],
+        "audio": false,
+        "watermark": true,
+        "seed": true,
+        "ratios": [
+          "16:9",
+          "9:16",
+          "1:1",
+          "4:3",
+          "3:4",
+          "4:5",
+          "5:4",
+          "9:21",
+          "21:9"
+        ],
+        "frames": [],
+        "refs": {
+          "minImages": 1,
+          "maxImages": 9,
+          "maxVideos": 0,
+          "maxVideoTotalSec": 0,
+          "maxAudio": 0,
+          "maxAudioSec": 0,
+          "maxImageMB": 20,
+          "minImageSide": 400,
+          "maxImageSide": 0,
+          "maxImageAspect": 2.5,
+          "minClipSec": 0,
+          "maxVideoMB": 0,
+          "maxAudioMB": 0,
+          "videoCountsTowardDuration": false,
+          "totalBudgetSec": 0,
+          "framesExclusiveWithRefs": false
+        }
+      },
+      "pricing": {
+        "perSecond": {
+          "480P": 0.07,
+          "720P": 0.14,
+          "1080P": 0.18
+        }
+      },
+      "notes": "Reference-to-video with 1–9 images (shortest side at least 400px, ratio between 1:2.5 and 2.5:1, up to 20MB each — smaller images are upscaled automatically at submit), bound in the prompt as [Image 1], [Image 2]… exactly like the character chips do. Reference images never shorten the output — HappyHorse has no reference-video budget. Upstream adds a Happy Horse watermark unless it is turned off. Runs on the DashScope (Global) key: a Singapore workspace created with the Global deployment scope, priced lower than International because inference may run anywhere, including the Chinese mainland. Images and frames only until reference video and audio are verified on that key."
     },
     {
       "id": "happyhorse-1.0-video-edit",

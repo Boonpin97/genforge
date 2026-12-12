@@ -37,10 +37,12 @@ const KEY_MASK = "*******************************************";
 const PROVIDER_HINTS: Record<ProviderId, string> = {
   dashscope:
     "Runs Wan video, Qwen Image and the Qwen writing models. Keys are region-locked: Singapore keys use dashscope-intl.aliyuncs.com, Beijing keys use dashscope.aliyuncs.com.",
+  dsglobal:
+    "Optional second DashScope key for cheaper Global pricing. In the Model Studio console (Singapore), create a workspace with deployment scope Global, create a key in it and save it here. Global costs less than International because inference may run anywhere, including the Chinese mainland. Runs the (Global) copies of Wan 3.0, Wan 3.0 Prime and HappyHorse 1.1, so you can compare the bill against the International ones. If the bill still shows International prices, set the base URL to that workspace's own address, https://<WorkspaceId>.ap-southeast-1.maas.aliyuncs.com.",
   openrouter:
     "One key for every non-Qwen model: Veo, Kling, Seedance, Hailuo, Runway, Grok, Nano Banana, GPT Image, FLUX, Claude, GPT, Gemini and more.",
   tokenplan:
-    "Model Studio's Token Plan subscription (Singapore only), billed in Credits from a monthly quota instead of dollars. Keys start with sk-sp- and only work with the Token Plan base URL — they are not interchangeable with pay-as-you-go DashScope keys. Runs HappyWan and HappyHorse video, Wan 2.7 Image Pro and Qwen 3.8 Max; qwen-image-2.0-pro needs the Team Edition. Alibaba limits the plan to interactive use in AI tools, so heavy backend use risks suspension.",
+    "Model Studio's Token Plan subscription (Singapore only), billed in Credits from a monthly quota instead of dollars. Keys start with sk-sp- and only work with the Token Plan base URL — they are not interchangeable with pay-as-you-go DashScope keys. Runs Wan 3.0 (images only), HappyWan and HappyHorse video, Wan 2.7 Image Pro and Qwen 3.8 Max; qwen-image-2.0-pro needs the Team Edition. Alibaba limits the plan to interactive use in AI tools, so heavy backend use risks suspension.",
 };
 
 function priceLine(m: ModelEntry): string {
@@ -938,6 +940,12 @@ export default function ModelsPage() {
                 <ProviderCard
                   id="dashscope"
                   info={cfg.providers.dashscope}
+                  busy={busy}
+                  onSave={save}
+                />
+                <ProviderCard
+                  id="dsglobal"
+                  info={cfg.providers.dsglobal}
                   busy={busy}
                   onSave={save}
                 />

@@ -242,7 +242,7 @@ export type AssetRefMeta = {
   characterId?: string;
 };
 
-export type PollProvider = "dashscope" | "qwencloud" | "tokenplan" | "openrouter" | "custom";
+export type PollProvider = "dashscope" | "dsglobal" | "qwencloud" | "tokenplan" | "openrouter" | "custom";
 
 export type RetryAttempt = {
   seed: number;

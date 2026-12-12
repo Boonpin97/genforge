@@ -1,8 +1,8 @@
 export type ModelKind = "video" | "image" | "text";
 
-export type ModelProvider = "alibaba" | "openrouter" | "tokenplan" | "custom";
+export type ModelProvider = "alibaba" | "alibaba-global" | "openrouter" | "tokenplan" | "custom";
 
-export type ProviderId = "dashscope" | "openrouter" | "tokenplan";
+export type ProviderId = "dashscope" | "dsglobal" | "openrouter" | "tokenplan";
 
 export type ServiceId = ProviderId | "custom";
 
@@ -166,12 +166,14 @@ export type PublicConfig = {
 
 export const PROVIDER_LABELS: Record<ProviderId, string> = {
   dashscope: "Alibaba DashScope",
+  dsglobal: "Alibaba DashScope (Global)",
   openrouter: "OpenRouter",
   tokenplan: "Alibaba Token Plan",
 };
 
 export const DEFAULT_BASE_URLS: Record<ProviderId, string> = {
   dashscope: "https://dashscope-intl.aliyuncs.com",
+  dsglobal: "https://dashscope-intl.aliyuncs.com",
   openrouter: "https://openrouter.ai/api/v1",
   tokenplan: "https://token-plan.ap-southeast-1.maas.aliyuncs.com",
 };
@@ -180,6 +182,7 @@ export function resolveProvider(m: Pick<ModelEntry, "provider">): ServiceId {
   if (m.provider === "custom") return "custom";
   if (m.provider === "openrouter") return "openrouter";
   if (m.provider === "tokenplan") return "tokenplan";
+  if (m.provider === "alibaba-global") return "dsglobal";
   return "dashscope";
 }
 
@@ -355,13 +358,28 @@ function orVideo(
   };
 }
 
-function wan(id: string, label: string, pricing: ModelPricing): VideoModel {
+const WAN_IMAGE_NOTE =
+  "Frames cannot be mixed with reference media. Images (references and frames) must be 240–8000px per side and no wider than 8:1 — smaller ones are upscaled and larger ones downscaled at submit. Prompts up to 20,000 characters.";
+
+const GLOBAL_NOTE =
+  "Runs on the DashScope (Global) key: a Singapore workspace created with the Global deployment scope, priced lower than International because inference may run anywhere, including the Chinese mainland. Images and frames only until reference video and audio are verified on that key.";
+
+function wan(
+  id: string,
+  label: string,
+  pricing: ModelPricing,
+  provider: "alibaba" | "alibaba-global" | "tokenplan" = "alibaba",
+  extra: Partial<Base> = {}
+): VideoModel {
+  const tokenPlan = provider === "tokenplan";
+  const global = provider === "alibaba-global";
+  const imagesOnly = tokenPlan || global;
   return {
     id,
     label,
     kind: "video",
-    provider: "alibaba",
-    enabled: true,
+    provider,
+    enabled: !imagesOnly,
     policy: {
       durations: { min: 2, max: 30 },
       longestDurationOnly: [],
@@ -375,17 +393,17 @@ function wan(id: string, label: string, pricing: ModelPricing): VideoModel {
       refs: {
         minImages: 0,
         maxImages: 10,
-        maxVideos: 5,
-        maxVideoTotalSec: 15,
-        maxAudio: 1,
-        maxAudioSec: 15,
+        maxVideos: imagesOnly ? 0 : 5,
+        maxVideoTotalSec: imagesOnly ? 0 : 15,
+        maxAudio: imagesOnly ? 0 : 1,
+        maxAudioSec: imagesOnly ? 0 : 15,
         maxImageMB: 20,
         minImageSide: 240,
         maxImageSide: 8000,
         maxImageAspect: 8,
         minClipSec: 1,
-        maxVideoMB: 100,
-        maxAudioMB: 15,
+        maxVideoMB: imagesOnly ? 0 : 100,
+        maxAudioMB: imagesOnly ? 0 : 15,
         videoCountsTowardDuration: true,
         totalBudgetSec: 30,
         framesExclusiveWithRefs: true,
@@ -394,26 +412,30 @@ function wan(id: string, label: string, pricing: ModelPricing): VideoModel {
       seed: true,
     },
     pricing,
-    notes:
-      "Reference video length is taken out of the 30s total, so a 10s reference leaves 20s of output. Frames cannot be mixed with reference media. Images (references and frames) must be 240–8000px per side and no wider than 8:1 — smaller ones are upscaled and larger ones downscaled at submit. Reference video and audio clips must each be at least 1s (videos also at least 16fps and 240–4096px per side). Prompts up to 20,000 characters.",
+    notes: global
+      ? `${WAN_IMAGE_NOTE} ${GLOBAL_NOTE}`
+      : tokenPlan
+      ? `Frames cannot be mixed with reference media. Images (references and frames) must be 240–8000px per side and no wider than 8:1 — smaller ones are upscaled and larger ones downscaled at submit. Prompts up to 20,000 characters. Images only here: Token Plan takes media as URLs or Base64, not the temporary uploads GenForge uses for video and audio, so use the DashScope Wan 3.0 for reference video, audio or editing. ${TP_CREDIT_NOTE}`
+      : "Reference video length is taken out of the 30s total, so a 10s reference leaves 20s of output. Frames cannot be mixed with reference media. Images (references and frames) must be 240–8000px per side and no wider than 8:1 — smaller ones are upscaled and larger ones downscaled at submit. Reference video and audio clips must each be at least 1s (videos also at least 16fps and 240–4096px per side). Prompts up to 20,000 characters.",
+    ...extra,
   };
 }
 
 function happyWan(
   id: string,
   label: string,
-  provider: "alibaba" | "tokenplan",
+  provider: "alibaba" | "alibaba-global" | "tokenplan",
   pricing: ModelPricing,
   notes: string,
   extra: Partial<Base> = {}
 ): VideoModel {
-  const tokenPlan = provider === "tokenplan";
+  const tokenPlan = provider === "tokenplan" || provider === "alibaba-global";
   return {
     id,
     label,
     kind: "video",
     provider,
-    enabled: true,
+    enabled: provider !== "alibaba-global",
     policy: {
       durations: { min: 2, max: 45 },
       longestDurationOnly: [],
@@ -509,19 +531,27 @@ function hhRefs(
   };
 }
 
+type HappyHorseKind = "t2v" | "i2v" | "r2v";
+
 function happyHorse(
-  id: "happyhorse-1.1-t2v" | "happyhorse-1.1-i2v" | "happyhorse-1.1-r2v",
+  kind: HappyHorseKind,
   label: string,
   policy: Pick<VideoPolicy, "ratios" | "frames" | "refs"> &
     Partial<Pick<VideoPolicy, "firstFrameRequired">>,
-  notes: string
+  notes: string,
+  provider: "alibaba" | "alibaba-global" | "tokenplan" = "tokenplan",
+  pricing: ModelPricing = { perSecond: { "480P": 0.07, "720P": 0.14, "1080P": 0.18 } }
 ): VideoModel {
+  const upstream = `happyhorse-1.1-${kind}`;
+  const tokenPlan = provider === "tokenplan";
+  const global = provider === "alibaba-global";
   return {
-    id,
+    id: tokenPlan ? upstream : `${upstream}-${global ? "global" : "dashscope"}`,
+    ...(tokenPlan ? {} : { upstreamId: upstream }),
     label,
     kind: "video",
-    provider: "tokenplan",
-    enabled: true,
+    provider,
+    enabled: tokenPlan,
     policy: {
       durations: { min: 3, max: 15 },
       longestDurationOnly: [],
@@ -534,8 +564,8 @@ function happyHorse(
       seed: true,
       ...policy,
     },
-    pricing: { perSecond: { "480P": 0.07, "720P": 0.14, "1080P": 0.18 } },
-    notes: `${notes} ${TP_CREDIT_NOTE}`,
+    pricing,
+    notes: tokenPlan ? `${notes} ${TP_CREDIT_NOTE}` : global ? `${notes} ${GLOBAL_NOTE}` : notes,
   };
 }
 
@@ -594,6 +624,15 @@ function text(
   };
 }
 
+const HH_T2V_NOTE =
+  "Text-to-video only — HappyHorse takes no reference video or audio, so nothing is deducted from the output duration. Upstream adds a Happy Horse watermark unless it is turned off.";
+
+const HH_I2V_NOTE =
+  "Exactly one first-frame image (JPEG/PNG/WEBP, sides at least 300px — smaller frames are upscaled automatically at submit — ratio between 1:2.5 and 2.5:1, up to 20MB); the output follows the frame's aspect ratio, so there is no ratio choice. Upstream adds a Happy Horse watermark unless it is turned off.";
+
+const HH_R2V_NOTE =
+  "Reference-to-video with 1–9 images (shortest side at least 400px, ratio between 1:2.5 and 2.5:1, up to 20MB each — smaller images are upscaled automatically at submit), bound in the prompt as [Image 1], [Image 2]… exactly like the character chips do. Reference images never shorten the output — HappyHorse has no reference-video budget. Upstream adds a Happy Horse watermark unless it is turned off.";
+
 export const DEFAULT_MODELS: ModelEntry[] = [
   wan("wan3.0-video", "Wan 3.0", {
     perSecond: { "480P": 0.05, "720P": 0.1, "1080P": 0.2 },
@@ -601,6 +640,13 @@ export const DEFAULT_MODELS: ModelEntry[] = [
   wan("wan3.0-video-prime", "Wan 3.0 Prime", {
     perSecond: { "480P": 0.068, "720P": 0.14, "1080P": 0.28 },
   }),
+  wan(
+    "wan3.0-video-tokenplan",
+    "Wan 3.0 (Token Plan)",
+    { perSecond: { "480P": 0.05, "720P": 0.1, "1080P": 0.2 } },
+    "tokenplan",
+    { upstreamId: "wan3.0-video" }
+  ),
   happyWan(
     "happywan",
     "HappyWan",
@@ -624,13 +670,13 @@ export const DEFAULT_MODELS: ModelEntry[] = [
     { upstreamId: "happywan" }
   ),
   happyHorse(
-    "happyhorse-1.1-t2v",
+    "t2v",
     "HappyHorse 1.1 (Token Plan)",
     { ratios: HH_RATIOS, frames: [], refs: hhRefs(0, 0) },
-    "Text-to-video only — HappyHorse takes no reference video or audio, so nothing is deducted from the output duration. Upstream adds a Happy Horse watermark unless it is turned off."
+    HH_T2V_NOTE
   ),
   happyHorse(
-    "happyhorse-1.1-i2v",
+    "i2v",
     "HappyHorse 1.1 i2v (Token Plan)",
     {
       ratios: ["adaptive"],
@@ -638,13 +684,98 @@ export const DEFAULT_MODELS: ModelEntry[] = [
       firstFrameRequired: true,
       refs: hhRefs(0, 300),
     },
-    "Exactly one first-frame image (JPEG/PNG/WEBP, sides at least 300px — smaller frames are upscaled automatically at submit — ratio between 1:2.5 and 2.5:1, up to 20MB); the output follows the frame's aspect ratio, so there is no ratio choice. Upstream adds a Happy Horse watermark unless it is turned off."
+    HH_I2V_NOTE
   ),
   happyHorse(
-    "happyhorse-1.1-r2v",
+    "r2v",
     "HappyHorse 1.1 r2v (Token Plan)",
     { ratios: HH_RATIOS, frames: [], refs: hhRefs(9, 400, 1) },
-    "Reference-to-video with 1–9 images (shortest side at least 400px, ratio between 1:2.5 and 2.5:1, up to 20MB each — smaller images are upscaled automatically at submit), bound in the prompt as [Image 1], [Image 2]… exactly like the character chips do. Reference images never shorten the output — HappyHorse has no reference-video budget. Upstream adds a Happy Horse watermark unless it is turned off."
+    HH_R2V_NOTE
+  ),
+  happyHorse(
+    "t2v",
+    "HappyHorse 1.1 (DashScope)",
+    { ratios: HH_RATIOS, frames: [], refs: hhRefs(0, 0) },
+    HH_T2V_NOTE,
+    "alibaba"
+  ),
+  happyHorse(
+    "i2v",
+    "HappyHorse 1.1 i2v (DashScope)",
+    {
+      ratios: ["adaptive"],
+      frames: ["first_frame"],
+      firstFrameRequired: true,
+      refs: hhRefs(0, 300),
+    },
+    HH_I2V_NOTE,
+    "alibaba"
+  ),
+  happyHorse(
+    "r2v",
+    "HappyHorse 1.1 r2v (DashScope)",
+    { ratios: HH_RATIOS, frames: [], refs: hhRefs(9, 400, 1) },
+    HH_R2V_NOTE,
+    "alibaba"
+  ),
+  wan(
+    "wan3.0-video-global",
+    "Wan 3.0 (Global)",
+    { perSecond: { "480P": 0.041256, "720P": 0.082513, "1080P": 0.165025 } },
+    "alibaba-global",
+    { upstreamId: "wan3.0-video" }
+  ),
+  wan(
+    "wan3.0-video-prime-global",
+    "Wan 3.0 Prime (Global)",
+    { perSecond: { "480P": 0.0636, "720P": 0.127199, "1080P": 0.254399 } },
+    "alibaba-global",
+    { upstreamId: "wan3.0-video-prime" }
+  ),
+  happyWan(
+    "happywan-global",
+    "HappyWan (Global)",
+    "alibaba-global",
+    { perSecond: { "480P": 0.05, "720P": 0.1, "1080P": 0.2 } },
+    `${HAPPYWAN_NOTE} No Global HappyWan price is published, so this estimate uses the International rates; check your bill. ${GLOBAL_NOTE}`,
+    { upstreamId: "happywan" }
+  ),
+  happyWan(
+    "happywan-prime-global",
+    "HappyWan Prime (Global)",
+    "alibaba-global",
+    { perSecond: { "480P": 0.068, "720P": 0.14, "1080P": 0.28 } },
+    `The faster HappyWan with the same capabilities, at a higher price. ${HAPPYWAN_NOTE} No Global HappyWan price is published, so this estimate uses the International rates; check your bill. ${GLOBAL_NOTE}`,
+    { upstreamId: "happywan-prime" }
+  ),
+  happyHorse(
+    "t2v",
+    "HappyHorse 1.1 (Global)",
+    { ratios: HH_RATIOS, frames: [], refs: hhRefs(0, 0) },
+    HH_T2V_NOTE,
+    "alibaba-global",
+    { perSecond: { "480P": 0.07, "720P": 0.14, "1080P": 0.18 } }
+  ),
+  happyHorse(
+    "i2v",
+    "HappyHorse 1.1 i2v (Global)",
+    {
+      ratios: ["adaptive"],
+      frames: ["first_frame"],
+      firstFrameRequired: true,
+      refs: hhRefs(0, 300),
+    },
+    HH_I2V_NOTE,
+    "alibaba-global",
+    { perSecond: { "480P": 0.07, "720P": 0.14, "1080P": 0.18 } }
+  ),
+  happyHorse(
+    "r2v",
+    "HappyHorse 1.1 r2v (Global)",
+    { ratios: HH_RATIOS, frames: [], refs: hhRefs(9, 400, 1) },
+    HH_R2V_NOTE,
+    "alibaba-global",
+    { perSecond: { "480P": 0.07, "720P": 0.14, "1080P": 0.18 } }
   ),
   {
     id: HAPPYHORSE_EDIT_ID,
@@ -1083,6 +1214,7 @@ export function defaultConfig(): GenforgeConfig {
     version: 2,
     providers: {
       dashscope: { apiKey: "", baseUrl: DEFAULT_BASE_URLS.dashscope },
+      dsglobal: { apiKey: "", baseUrl: DEFAULT_BASE_URLS.dsglobal },
       openrouter: { apiKey: "", baseUrl: DEFAULT_BASE_URLS.openrouter },
       tokenplan: { apiKey: "", baseUrl: DEFAULT_BASE_URLS.tokenplan },
     },

@@ -16,7 +16,7 @@ export async function isConfigured(): Promise<boolean> {
   return Boolean((await readConfig()).providers.dashscope.apiKey);
 }
 
-export type DashService = "dashscope" | "tokenplan";
+export type DashService = "dashscope" | "dsglobal" | "tokenplan";
 
 export type DashResponse = {
   status: number;
@@ -25,6 +25,7 @@ export type DashResponse = {
 
 const SERVICE_LABELS: Record<DashService, string> = {
   dashscope: "DashScope",
+  dsglobal: "DashScope (Global)",
   tokenplan: "the Token Plan endpoint",
 };
 
@@ -104,7 +105,7 @@ export async function videoService(
     headers?: Record<string, string>;
   } = {}
 ): Promise<DashResponse> {
-  return serviceFetch(provider === "tokenplan" ? "tokenplan" : "dashscope", path, init);
+  return serviceFetch(provider === "qwencloud" ? "dashscope" : provider, path, init);
 }
 
 export function extractError(body: Record<string, unknown>): ApiError {

@@ -130,7 +130,7 @@ function assetToTask(a: StoredAsset): TaskRecord {
 
 const MAX_POLL_MISSES = 30;
 const IMAGE_POLL_MS = 2000;
-const POLL_PROVIDERS: PollProvider[] = ["dashscope", "qwencloud", "tokenplan", "openrouter", "custom"];
+const POLL_PROVIDERS: PollProvider[] = ["dashscope", "dsglobal", "qwencloud", "tokenplan", "openrouter", "custom"];
 
 type SubmitJson = {
   taskId?: string;
@@ -650,8 +650,8 @@ export default function Studio({
           ? "custom"
           : task.model.includes("/")
           ? "openrouter"
-          : resolved === "tokenplan"
-            ? "tokenplan"
+          : resolved === "tokenplan" || resolved === "dsglobal"
+            ? resolved
             : models.length
               ? "dashscope"
               : null);

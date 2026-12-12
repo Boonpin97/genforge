@@ -163,7 +163,7 @@ function submitCanRetryLater(status: number, code: string | undefined): boolean 
 
 const nextSeed = (seed: number) => (seed >= MAX_SEED ? 0 : seed + 1);
 
-const CANCELLABLE = new Set(["dashscope", "qwencloud", "tokenplan"]);
+const CANCELLABLE = new Set(["dashscope", "dsglobal", "qwencloud", "tokenplan"]);
 
 export async function cancelUpstreamTask(
   service: string | undefined,

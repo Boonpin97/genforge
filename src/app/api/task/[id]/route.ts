@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   ApiErrorLike,
-  dashscope,
   extractError,
   friendlyError,
-  tokenplan,
+  videoService,
+  type DashService,
 } from "@/lib/dashscope";
 import { openrouter } from "@/lib/openrouter";
 import { pollCustom } from "@/lib/custom-api";
@@ -194,9 +194,10 @@ export async function GET(
     }
   }
 
-  const svc = provider === "tokenplan" ? tokenplan : dashscope;
+  const service: DashService =
+    provider === "tokenplan" ? "tokenplan" : provider === "dsglobal" ? "dsglobal" : "dashscope";
   try {
-    const res = await svc(`/api/v1/tasks/${encodeURIComponent(id)}`);
+    const res = await videoService(service, `/api/v1/tasks/${encodeURIComponent(id)}`);
     const out = res.body as {
       code?: string;
       message?: string;

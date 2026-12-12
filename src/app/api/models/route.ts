@@ -27,7 +27,7 @@ import { templateProblems } from "@/lib/custom-api-shared";
 
 export const dynamic = "force-dynamic";
 
-const PROVIDERS: ProviderId[] = ["dashscope", "openrouter", "tokenplan"];
+const PROVIDERS: ProviderId[] = ["dashscope", "dsglobal", "openrouter", "tokenplan"];
 const ID_RE = /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._:-]+)?$/;
 
 type ModelPatch = {

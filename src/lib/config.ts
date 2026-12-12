@@ -30,7 +30,7 @@ import {
 
 export const CONFIG_FILE = "genforge.config.json";
 
-const PROVIDERS: ProviderId[] = ["dashscope", "openrouter", "tokenplan"];
+const PROVIDERS: ProviderId[] = ["dashscope", "dsglobal", "openrouter", "tokenplan"];
 
 function configPath(): string {
   return path.join(process.cwd(), CONFIG_FILE);

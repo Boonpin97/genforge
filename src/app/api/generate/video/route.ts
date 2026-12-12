@@ -3,7 +3,7 @@ import { hasOssMedia, type DashService } from "@/lib/dashscope";
 import { ApiErrorLike, errorStatus } from "@/lib/errors";
 import { requireModel } from "@/lib/config";
 import { checkVideo } from "@/lib/policy-check";
-import { editStyle, isHappyWan, upstreamModelId } from "@/lib/model-catalog";
+import { editStyle, upstreamModelId } from "@/lib/model-catalog";
 import type { MediaPayload, MediaType } from "@/lib/types";
 import { retryRequest, sendVideo } from "@/lib/video-retry";
 
@@ -78,7 +78,11 @@ export async function POST(req: NextRequest) {
       throw new ApiErrorLike("BadRequest", `${entry.label} is an OpenRouter model.`);
     const model = upstreamModelId(entry);
     const provider: DashService =
-      entry.provider === "tokenplan" ? "tokenplan" : "dashscope";
+      entry.provider === "tokenplan"
+        ? "tokenplan"
+        : entry.provider === "alibaba-global"
+          ? "dsglobal"
+          : "dashscope";
     const policy = entry.policy;
     const style = editStyle(entry);
     const isHH = style === "happyhorse";
@@ -135,10 +139,10 @@ export async function POST(req: NextRequest) {
       policy.ratios.length === 1 && policy.ratios[0] === "adaptive";
     if (!isHH) {
       if (!ratioFollowsInput) parameters.ratio = body.ratio || policy.ratios[0];
+      if (model.startsWith("wan")) parameters.prompt_extend = body.promptExtend === true;
       if (entry.provider === "tokenplan") {
         if (policy.watermark) parameters.watermark = Boolean(body.watermark);
       } else {
-        if (!isHappyWan(model)) parameters.prompt_extend = body.promptExtend === true;
         parameters.watermark = policy.watermark && Boolean(body.watermark);
       }
       if (typeof body.duration === "number") parameters.duration = body.duration;
