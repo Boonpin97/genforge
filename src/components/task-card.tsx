@@ -539,11 +539,11 @@ function RetryLog({
   const winner = retry.attempts.find((a) => a.status === "succeeded");
   const limit = retry.max ? `of ${retry.max}` : "with no limit";
   const summary = winner
-    ? `Succeeded on attempt ${retry.attempts.indexOf(winner) + 1} with seed ${winner.seed}.`
+    ? `Succeeded on attempt ${retry.attempts.indexOf(winner) + 1}${retry.seedless ? "" : ` with seed ${winner.seed}`}.`
     : active && retry.stopped
       ? `Stopped. No new attempts will start. Attempt ${n} is already rendering; if it succeeds, the video is kept.`
       : active
-        ? `Attempt ${n} ${limit}. Each failure starts the next seed.`
+        ? `Attempt ${n} ${limit}. Each failure ${retry.seedless ? "sends the same request again" : "starts the next seed"}.`
         : `Ended after ${n} attempt${n === 1 ? "" : "s"}.`;
   const canStop = active && !retry.stopped && !retry.done && Boolean(onStop);
 
@@ -577,12 +577,12 @@ function RetryLog({
           return (
             <li
               key={`${a.seed}-${i}`}
-              className={`grid grid-cols-[2.5rem_7.5rem_5.5rem_1fr] gap-2 items-baseline text-2xs ${
+              className={`grid ${retry.seedless ? "grid-cols-[2.5rem_5.5rem_1fr]" : "grid-cols-[2.5rem_7.5rem_5.5rem_1fr]"} gap-2 items-baseline text-2xs ${
                 a === current && active ? "text-ink" : "text-muted"
               }`}
             >
               <span className="font-mono">#{i + 1}</span>
-              <span className="font-mono">seed {a.seed}</span>
+              {!retry.seedless && <span className="font-mono">seed {a.seed}</span>}
               <span className={label.tone}>{label.text}</span>
               <span className="truncate" title={a.error}>
                 {a.error || ""}

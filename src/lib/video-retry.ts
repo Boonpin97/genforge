@@ -86,7 +86,8 @@ export async function sendVideo(req: UpstreamVideoRequest): Promise<SendResult> 
   };
 }
 
-function withSeed(req: UpstreamVideoRequest, seed: number): UpstreamVideoRequest {
+function withSeed(req: UpstreamVideoRequest, seed: number, seedless?: boolean): UpstreamVideoRequest {
+  if (seedless) return req;
   if (req.service === "openrouter") return { ...req, json: { ...req.json, seed } };
   const parameters = (req.json.parameters || {}) as Record<string, unknown>;
   return { ...req, json: { ...req.json, parameters: { ...parameters, seed } } };
@@ -95,6 +96,7 @@ function withSeed(req: UpstreamVideoRequest, seed: number): UpstreamVideoRequest
 type RetryState = {
   request: UpstreamVideoRequest | null;
   max: number | null;
+  seedless?: boolean;
   stopped: boolean;
   done: boolean;
   advancing?: { from: string; at: number };
@@ -134,7 +136,13 @@ async function writeState(file: string, state: RetryState): Promise<void> {
 }
 
 function info(s: RetryState): RetryInfo {
-  return { max: s.max, stopped: s.stopped, done: s.done, attempts: s.attempts };
+  return {
+    max: s.max,
+    ...(s.seedless ? { seedless: true } : {}),
+    stopped: s.stopped,
+    done: s.done,
+    attempts: s.attempts,
+  };
 }
 
 const FINAL_CODES = new Set([
@@ -194,7 +202,8 @@ export async function startRetry(
   request: UpstreamVideoRequest,
   max: number | null,
   seed: number,
-  taskId: string
+  taskId: string,
+  seedless = false
 ): Promise<RetryInfo | null> {
   const file = stateFile(id);
   if (!file) return null;
@@ -202,6 +211,7 @@ export async function startRetry(
   const state: RetryState = {
     request,
     max,
+    ...(seedless ? { seedless: true } : {}),
     stopped: false,
     done: false,
     attempts: [{ seed, taskId, status: "running", at: Date.now() }],
@@ -214,15 +224,17 @@ export async function retryRequest(
   ask: { id?: string; max?: number | null } | undefined,
   seed: unknown,
   request: UpstreamVideoRequest,
-  taskId: string
+  taskId: string,
+  seedless = false
 ): Promise<RetryInfo | null> {
+  if (seedless) seed = 0;
   if (!ask || typeof ask.id !== "string" || typeof seed !== "number") return null;
   const max =
     typeof ask.max === "number" && Number.isInteger(ask.max) && ask.max >= 1
       ? Math.min(ask.max, 10_000)
       : null;
   try {
-    return await startRetry(ask.id, request, max, seed, taskId);
+    return await startRetry(ask.id, request, max, seed, taskId, seedless);
   } catch {
     return null;
   }
@@ -244,7 +256,7 @@ function finalError(s: RetryState, last: ApiError, reason: "stopped" | "max" | "
         ? `Gave up after ${tries}, the limit you set.`
         : reason === "submit"
           ? `Gave up after ${tries}: the next attempt was rejected when it was sent.`
-          : `Gave up after ${tries}: a new seed cannot fix this error.`;
+          : `Gave up after ${tries}: ${s.seedless ? "another try" : "a new seed"} cannot fix this error.`;
   return { ...last, message: `${prefix} Last error: ${last.message}` };
 }
 
@@ -287,7 +299,12 @@ export async function reportFailure(
     }
     s.advancing = { from: taskId, at: Date.now() };
     await writeState(file, s);
-    return { kind: "send" as const, s, request: s.request, seed: nextSeed(last.seed) };
+    return {
+      kind: "send" as const,
+      s,
+      request: s.request,
+      seed: s.seedless ? last.seed + 1 : nextSeed(last.seed),
+    };
   });
 
   if (plan.kind === "missing") {
@@ -304,7 +321,7 @@ export async function reportFailure(
 
   let sent: SendResult;
   try {
-    sent = await sendVideo(withSeed(plan.request, plan.seed));
+    sent = await sendVideo(withSeed(plan.request, plan.seed, plan.s.seedless));
   } catch (e) {
     sent = {
       ok: false,

@@ -254,6 +254,7 @@ export type RetryAttempt = {
 
 export type RetryInfo = {
   max: number | null;
+  seedless?: boolean;
   stopped: boolean;
   done: boolean;
   attempts: RetryAttempt[];

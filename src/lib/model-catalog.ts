@@ -362,7 +362,7 @@ const WAN_IMAGE_NOTE =
   "Frames cannot be mixed with reference media. Images (references and frames) must be 240–8000px per side and no wider than 8:1 — smaller ones are upscaled and larger ones downscaled at submit. Prompts up to 20,000 characters.";
 
 const GLOBAL_NOTE =
-  "Runs on the DashScope (Global) key: a Singapore workspace created with the Global deployment scope, priced lower than International because inference may run anywhere, including the Chinese mainland. Images and frames only until reference video and audio are verified on that key.";
+  "Runs on the DashScope (Global) key: a workspace created with the Global deployment scope (Tokyo, or Singapore for Wan), priced lower than International because inference may run anywhere, including the Chinese mainland. Images and frames only: Global workspaces have no temporary upload for reference video and audio.";
 
 function wan(
   id: string,
@@ -474,7 +474,7 @@ function happyWan(
 }
 
 const HAPPYWAN_NOTE =
-  "All-in-one reference video: text-to-video, first and/or last frame, and reference-to-video, 2–45s or smart duration, audio on by default (same price with or without it). Up to 50 reference images (240–8000px per side, up to 8:1, 30MB — rescaled at submit); frames cannot be mixed with reference media. Prompts up to 25,000 characters. There is no seed or prompt rewriting upstream, so Seed and Retry on fail are not offered.";
+  "All-in-one reference video: text-to-video, first and/or last frame, and reference-to-video, 2–45s or smart duration, audio on by default (same price with or without it). Up to 50 reference images (240–8000px per side, up to 8:1, 30MB — rescaled at submit); frames cannot be mixed with reference media. Prompts up to 25,000 characters. There is no seed or prompt rewriting upstream, so Seed is not offered; Retry on fail sends the same request again.";
 
 export function isHappyWan(upstreamId: string): boolean {
   return upstreamId.startsWith("happywan");

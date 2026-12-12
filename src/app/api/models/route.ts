@@ -92,7 +92,7 @@ function applyModelPatch(c: GenforgeConfig, patch: ModelPatch): void {
   }
   if (typeof patch.label === "string" && patch.label.trim())
     next.label = patch.label.trim().slice(0, 60);
-  if (typeof patch.notes === "string") next.notes = patch.notes.trim().slice(0, 400) || undefined;
+  if (typeof patch.notes === "string") next.notes = patch.notes.trim().slice(0, 2000) || undefined;
   if (patch.policy !== undefined)
     next = { ...next, policy: sanitizePolicy(next, patch.policy) } as ModelEntry;
   if (patch.pricing !== undefined) next.pricing = sanitizePricing(patch.pricing);
@@ -228,7 +228,7 @@ export async function PUT(req: NextRequest) {
           pricing:
             body.add.pricing !== undefined ? sanitizePricing(body.add.pricing) : blank.pricing,
           notes:
-            typeof body.add.notes === "string" ? body.add.notes.slice(0, 400) : undefined,
+            typeof body.add.notes === "string" ? body.add.notes.slice(0, 2000) : undefined,
         } as ModelEntry;
         c.models.push(entry);
       }

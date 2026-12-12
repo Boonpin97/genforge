@@ -167,7 +167,13 @@ export async function POST(req: NextRequest) {
     const sent = await sendVideo(request);
     if (!sent.ok) return NextResponse.json(sent.error, { status: sent.status });
 
-    const retry = await retryRequest(body.retry, parameters.seed, request, sent.taskId);
+    const retry = await retryRequest(
+      body.retry,
+      parameters.seed,
+      request,
+      sent.taskId,
+      !policy.seed
+    );
     return NextResponse.json({
       taskId: sent.taskId,
       status: sent.status,

@@ -410,6 +410,11 @@ export default function VideoPanel({
   const model = entry?.id ?? modelChoice;
   const policy = entry?.policy ?? FALLBACK_POLICY;
   const style = editStyle(entry);
+  const canRetry =
+    policy.seed ||
+    entry?.provider === "alibaba" ||
+    entry?.provider === "alibaba-global" ||
+    entry?.provider === "tokenplan";
   const editOnly = style === "happyhorse";
   const mode: GenMode = editOnly
     ? "edit"
@@ -2029,6 +2034,36 @@ export default function VideoPanel({
     }
   }
 
+  async function stopRewrite() {
+    const id = rewriteJobId ?? autoSendJob;
+    const wasAuto = autoSendJob !== null || autoSendReady;
+    setAutoSendJob(null);
+    setAutoSendReady(false);
+    if (!rewriting || !id) {
+      if (wasAuto) notify("Stopped — the rewritten prompt is kept and nothing was sent");
+      return;
+    }
+    setRewriting(false);
+    setRewriteJobId(null);
+    try {
+      const res = await fetch(`/api/rewrite-prompt/${id}/stop`, { method: "POST" });
+      const job = (await res.json().catch(() => null))?.job as RewriteJob | undefined;
+      if (job?.status === "succeeded" && job.rewrote) {
+        setRewrite(job);
+        notify("Stopped — the rewrite had just finished, so it is kept; nothing was sent");
+        return;
+      }
+    } catch {}
+    notify(wasAuto ? "Stopped — the rewrite was cancelled and nothing was sent" : "Rewrite stopped");
+  }
+
+  function setRewrite(job: RewriteJob) {
+    setRewrote(job.rewrote || "");
+    setRewriteNotes(job.notes || "");
+    setRewriteSig(job.sig || "");
+    setPromptTab("rewritten");
+  }
+
   async function handleSubmit(confirmed = false) {
     if (autoRewrite && promptTab === "prompt") {
       await handleRewrite(true);
@@ -2053,14 +2088,14 @@ export default function VideoPanel({
       notify(`Seed must be an integer in [0, ${MAX_SEED}]`);
       return;
     }
-    const retrying = policy.seed && retryOn;
+    const retrying = canRetry && retryOn;
     const maxTries = retrying && retryMax.trim() ? Number(retryMax) : undefined;
     if (maxTries !== undefined && (!Number.isInteger(maxTries) || maxTries < 1 || maxTries > 10000)) {
       notify("Max attempts must be a whole number from 1 to 10000, or empty for no limit");
       return;
     }
     const seedNum =
-      typedSeed ?? (retrying ? Math.floor(Date.now() / 1000) % (MAX_SEED + 1) : undefined);
+      typedSeed ?? (retrying && policy.seed ? Math.floor(Date.now() / 1000) % (MAX_SEED + 1) : undefined);
     const retryFields = retrying ? { retry: true, retryMax: maxTries } : {};
     if (frameMode) {
       const ff = firstFrame?.state === "ready" && firstFrame.url ? firstFrame : null;
@@ -2899,7 +2934,7 @@ export default function VideoPanel({
             </div>
           </Field>
           )}
-          {policy.seed && (
+          {policy.seed ? (
             <Field label="Seed" hint="Optional">
               <TextInput
                 value={seed}
@@ -2908,12 +2943,27 @@ export default function VideoPanel({
                 inputMode="numeric"
               />
             </Field>
+          ) : (
+            canRetry && (
+              <Field label="Seed" hint="Not supported">
+                <TextInput
+                  value=""
+                  disabled
+                  placeholder="This model picks its own"
+                  className="opacity-50 cursor-not-allowed"
+                />
+              </Field>
+            )
           )}
-          {policy.seed && (
+          {canRetry && (
             <div role="group" aria-label="Retry on fail">
               <div className="flex items-baseline justify-between gap-3 mb-2">
                 <span className="text-xs font-medium text-ink/80">Retry on fail</span>
-                {retryOn && <span className="text-2xs text-muted">next seed each try</span>}
+                {retryOn && (
+                  <span className="text-2xs text-muted">
+                    {policy.seed ? "next seed each try" : "same request each try"}
+                  </span>
+                )}
               </div>
               <div className="flex items-center gap-3 min-h-9">
                 <Toggle checked={retryOn} onChange={setRetryOn} label="Retry" />
@@ -2933,11 +2983,12 @@ export default function VideoPanel({
               </div>
             </div>
           )}
-          {policy.seed && retryOn && (
+          {canRetry && retryOn && (
             <p className="sm:col-span-2 -mt-2 text-2xs text-muted leading-snug">
-              If the video fails, it is sent again with seed +1, until one
+              If the video fails, it is sent again{" "}
+              {policy.seed ? "with seed +1" : "as a fresh take (this model has no seed)"}, until one
               succeeds{retryMax.trim() ? ` or ${retryMax.trim()} attempts have run` : ""}. Leave
-              Max attempts empty for no limit. Every attempt and its seed show on
+              Max attempts empty for no limit. Each attempt{policy.seed ? " and its seed" : ""} is listed on
               the card, with a Stop retrying button. Retries only continue while
               GenForge is open in a tab.
             </p>
@@ -3032,6 +3083,7 @@ export default function VideoPanel({
           document.body
         )}
 
+      <div className="flex gap-2">
       <Btn
         onClick={() => void handleSubmit()}
         disabled={
@@ -3041,7 +3093,7 @@ export default function VideoPanel({
           (autoRewrite && promptTab === "prompt" && rewriting)
         }
         size="lg"
-        className="w-full"
+        className="flex-1 min-w-0"
       >
         {preparing
           ? "Preparing media…"
@@ -3065,6 +3117,21 @@ export default function VideoPanel({
                       ? "Generate video · smart length"
                       : `Generate video · ${duration}s`}
       </Btn>
+      {(rewriting || autoSendJob !== null) && (
+        <Btn
+          variant="danger"
+          size="lg"
+          onClick={() => void stopRewrite()}
+          title={
+            autoSendJob !== null
+              ? "Cancel the rewrite; the video is not generated"
+              : "Cancel the rewrite"
+          }
+        >
+          Stop
+        </Btn>
+      )}
+      </div>
     </div>
   );
 }

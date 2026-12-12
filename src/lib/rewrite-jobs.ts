@@ -9,6 +9,8 @@ const ID_RE = /^[0-9a-f-]{36}$/i;
 const KEEP = 40;
 const STALE_MS = 5 * 60 * 1000;
 
+export const STOPPED_MESSAGE = "Stopped before it finished.";
+
 export const INTERRUPTED_MESSAGE =
   "The rewrite was interrupted before it finished — the server restarted or the request was dropped. Press Rewrite again.";
 
@@ -90,6 +92,7 @@ export async function patchRewriteJob(
     const list = await load();
     const job = list.find((j) => j.id === id);
     if (!job) return null;
+    if (patch.status && job.status !== "running") return job;
     Object.assign(job, patch, { updatedAt: Date.now() });
     await writeIndex(list);
     return job;

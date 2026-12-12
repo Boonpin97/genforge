@@ -845,7 +845,7 @@ export default function Studio({
         },
       };
       const retry =
-        payload.retry && typeof payload.seed === "number"
+        payload.retry
           ? { id, max: payload.retryMax ?? null }
           : undefined;
       setTasks((list) => [record, ...list]);

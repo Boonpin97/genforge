@@ -284,7 +284,7 @@
           "1080P": 0.2
         }
       },
-      "notes": "All-in-one reference video: text-to-video, first and/or last frame, and reference-to-video, 2–45s or smart duration, audio on by default (same price with or without it). Up to 50 reference images (240–8000px per side, up to 8:1, 30MB — rescaled at submit); frames cannot be mixed with reference media. Prompts up to 25,000 characters. There is no seed or prompt rewriting upstream, so Seed and Retry on fail are not offered. Reference video and audio: up to 10 clips each, 2–45s per clip and 45s combined; they do not shorten the output. Upstream also bills input video seconds at the same rate, which this estimate leaves out."
+      "notes": "All-in-one reference video: text-to-video, first and/or last frame, and reference-to-video, 2–45s or smart duration, audio on by default (same price with or without it). Up to 50 reference images (240–8000px per side, up to 8:1, 30MB — rescaled at submit); frames cannot be mixed with reference media. Prompts up to 25,000 characters. There is no seed or prompt rewriting upstream, so Seed is not offered; Retry on fail sends the same request again. Reference video and audio: up to 10 clips each, 2–45s per clip and 45s combined; they do not shorten the output. Upstream also bills input video seconds at the same rate, which this estimate leaves out."
     },
     {
       "id": "happywan-prime",
@@ -348,7 +348,7 @@
           "1080P": 0.28
         }
       },
-      "notes": "The faster HappyWan with the same capabilities, at a higher price. All-in-one reference video: text-to-video, first and/or last frame, and reference-to-video, 2–45s or smart duration, audio on by default (same price with or without it). Up to 50 reference images (240–8000px per side, up to 8:1, 30MB — rescaled at submit); frames cannot be mixed with reference media. Prompts up to 25,000 characters. There is no seed or prompt rewriting upstream, so Seed and Retry on fail are not offered. Reference video and audio: up to 10 clips each, 2–45s per clip and 45s combined; they do not shorten the output. Upstream also bills input video seconds, which this estimate leaves out."
+      "notes": "The faster HappyWan with the same capabilities, at a higher price. All-in-one reference video: text-to-video, first and/or last frame, and reference-to-video, 2–45s or smart duration, audio on by default (same price with or without it). Up to 50 reference images (240–8000px per side, up to 8:1, 30MB — rescaled at submit); frames cannot be mixed with reference media. Prompts up to 25,000 characters. There is no seed or prompt rewriting upstream, so Seed is not offered; Retry on fail sends the same request again. Reference video and audio: up to 10 clips each, 2–45s per clip and 45s combined; they do not shorten the output. Upstream also bills input video seconds, which this estimate leaves out."
     },
     {
       "id": "happywan-tokenplan",
@@ -412,7 +412,7 @@
           "1080P": 0.2
         }
       },
-      "notes": "All-in-one reference video: text-to-video, first and/or last frame, and reference-to-video, 2–45s or smart duration, audio on by default (same price with or without it). Up to 50 reference images (240–8000px per side, up to 8:1, 30MB — rescaled at submit); frames cannot be mixed with reference media. Prompts up to 25,000 characters. There is no seed or prompt rewriting upstream, so Seed and Retry on fail are not offered. Images only here: Token Plan takes media as URLs or Base64, not the temporary uploads GenForge uses for video and audio, so use the DashScope HappyWan for reference video or audio. Runs on the Token Plan subscription and bills Credits, not dollars — the USD figures here are Singapore pay-as-you-go equivalents.",
+      "notes": "All-in-one reference video: text-to-video, first and/or last frame, and reference-to-video, 2–45s or smart duration, audio on by default (same price with or without it). Up to 50 reference images (240–8000px per side, up to 8:1, 30MB — rescaled at submit); frames cannot be mixed with reference media. Prompts up to 25,000 characters. There is no seed or prompt rewriting upstream, so Seed is not offered; Retry on fail sends the same request again. Images only here: Token Plan takes media as URLs or Base64, not the temporary uploads GenForge uses for video and audio, so use the DashScope HappyWan for reference video or audio. Runs on the Token Plan subscription and bills Credits, not dollars — the USD figures here are Singapore pay-as-you-go equivalents.",
       "upstreamId": "happywan"
     },
     {
@@ -846,7 +846,7 @@
           "1080P": 0.165025
         }
       },
-      "notes": "Frames cannot be mixed with reference media. Images (references and frames) must be 240–8000px per side and no wider than 8:1 — smaller ones are upscaled and larger ones downscaled at submit. Prompts up to 20,000 characters. Runs on the DashScope (Global) key: a Singapore workspace created with the Global deployment scope, priced lower than International because inference may run anywhere, including the Chinese mainland. Images and frames only until reference video and audio are verified on that key.",
+      "notes": "Frames cannot be mixed with reference media. Images (references and frames) must be 240–8000px per side and no wider than 8:1 — smaller ones are upscaled and larger ones downscaled at submit. Prompts up to 20,000 characters. Runs on the DashScope (Global) key: a workspace created with the Global deployment scope (Tokyo, or Singapore for Wan), priced lower than International because inference may run anywhere, including the Chinese mainland. Images and frames only: Global workspaces have no temporary upload for reference video and audio.",
       "upstreamId": "wan3.0-video"
     },
     {
@@ -911,7 +911,7 @@
           "1080P": 0.254399
         }
       },
-      "notes": "Frames cannot be mixed with reference media. Images (references and frames) must be 240–8000px per side and no wider than 8:1 — smaller ones are upscaled and larger ones downscaled at submit. Prompts up to 20,000 characters. Runs on the DashScope (Global) key: a Singapore workspace created with the Global deployment scope, priced lower than International because inference may run anywhere, including the Chinese mainland. Images and frames only until reference video and audio are verified on that key.",
+      "notes": "Frames cannot be mixed with reference media. Images (references and frames) must be 240–8000px per side and no wider than 8:1 — smaller ones are upscaled and larger ones downscaled at submit. Prompts up to 20,000 characters. Runs on the DashScope (Global) key: a workspace created with the Global deployment scope (Tokyo, or Singapore for Wan), priced lower than International because inference may run anywhere, including the Chinese mainland. Images and frames only: Global workspaces have no temporary upload for reference video and audio.",
       "upstreamId": "wan3.0-video-prime"
     },
     {
@@ -976,7 +976,7 @@
           "1080P": 0.2
         }
       },
-      "notes": "All-in-one reference video: text-to-video, first and/or last frame, and reference-to-video, 2–45s or smart duration, audio on by default (same price with or without it). Up to 50 reference images (240–8000px per side, up to 8:1, 30MB — rescaled at submit); frames cannot be mixed with reference media. Prompts up to 25,000 characters. There is no seed or prompt rewriting upstream, so Seed and Retry on fail are not offered. No Global HappyWan price is published, so this estimate uses the International rates; check your bill. Runs on the DashScope (Global) key: a Singapore workspace created with the Global deployment scope, priced lower than International because inference may run anywhere, including the Chinese mainland. Images and frames only until reference video and audio are verified on that key.",
+      "notes": "All-in-one reference video: text-to-video, first and/or last frame, and reference-to-video, 2–45s or smart duration, audio on by default (same price with or without it). Up to 50 reference images (240–8000px per side, up to 8:1, 30MB — rescaled at submit); frames cannot be mixed with reference media. Prompts up to 25,000 characters. There is no seed or prompt rewriting upstream, so Seed is not offered; Retry on fail sends the same request again. No Global HappyWan price is published, so this estimate uses the International rates; check your bill. Runs on the DashScope (Global) key: a workspace created with the Global deployment scope (Tokyo, or Singapore for Wan), priced lower than International because inference may run anywhere, including the Chinese mainland. Images and frames only: Global workspaces have no temporary upload for reference video and audio.",
       "upstreamId": "happywan"
     },
     {
@@ -1041,7 +1041,7 @@
           "1080P": 0.28
         }
       },
-      "notes": "The faster HappyWan with the same capabilities, at a higher price. All-in-one reference video: text-to-video, first and/or last frame, and reference-to-video, 2–45s or smart duration, audio on by default (same price with or without it). Up to 50 reference images (240–8000px per side, up to 8:1, 30MB — rescaled at submit); frames cannot be mixed with reference media. Prompts up to 25,000 characters. There is no seed or prompt rewriting upstream, so Seed and Retry on fail are not offered. No Global HappyWan price is published, so this estimate uses the International rates; check your bill. Runs on the DashScope (Global) key: a Singapore workspace created with the Global deployment scope, priced lower than International because inference may run anywhere, including the Chinese mainland. Images and frames only until reference video and audio are verified on that key.",
+      "notes": "The faster HappyWan with the same capabilities, at a higher price. All-in-one reference video: text-to-video, first and/or last frame, and reference-to-video, 2–45s or smart duration, audio on by default (same price with or without it). Up to 50 reference images (240–8000px per side, up to 8:1, 30MB — rescaled at submit); frames cannot be mixed with reference media. Prompts up to 25,000 characters. There is no seed or prompt rewriting upstream, so Seed is not offered; Retry on fail sends the same request again. No Global HappyWan price is published, so this estimate uses the International rates; check your bill. Runs on the DashScope (Global) key: a workspace created with the Global deployment scope (Tokyo, or Singapore for Wan), priced lower than International because inference may run anywhere, including the Chinese mainland. Images and frames only: Global workspaces have no temporary upload for reference video and audio.",
       "upstreamId": "happywan-prime"
     },
     {
@@ -1106,7 +1106,7 @@
           "1080P": 0.18
         }
       },
-      "notes": "Text-to-video only — HappyHorse takes no reference video or audio, so nothing is deducted from the output duration. Upstream adds a Happy Horse watermark unless it is turned off. Runs on the DashScope (Global) key: a Singapore workspace created with the Global deployment scope, priced lower than International because inference may run anywhere, including the Chinese mainland. Images and frames only until reference video and audio are verified on that key."
+      "notes": "Text-to-video only — HappyHorse takes no reference video or audio, so nothing is deducted from the output duration. Upstream adds a Happy Horse watermark unless it is turned off. Runs on the DashScope (Global) key: a workspace created with the Global deployment scope (Tokyo, or Singapore for Wan), priced lower than International because inference may run anywhere, including the Chinese mainland. Images and frames only: Global workspaces have no temporary upload for reference video and audio."
     },
     {
       "id": "happyhorse-1.1-i2v-global",
@@ -1164,7 +1164,7 @@
           "1080P": 0.18
         }
       },
-      "notes": "Exactly one first-frame image (JPEG/PNG/WEBP, sides at least 300px — smaller frames are upscaled automatically at submit — ratio between 1:2.5 and 2.5:1, up to 20MB); the output follows the frame's aspect ratio, so there is no ratio choice. Upstream adds a Happy Horse watermark unless it is turned off. Runs on the DashScope (Global) key: a Singapore workspace created with the Global deployment scope, priced lower than International because inference may run anywhere, including the Chinese mainland. Images and frames only until reference video and audio are verified on that key."
+      "notes": "Exactly one first-frame image (JPEG/PNG/WEBP, sides at least 300px — smaller frames are upscaled automatically at submit — ratio between 1:2.5 and 2.5:1, up to 20MB); the output follows the frame's aspect ratio, so there is no ratio choice. Upstream adds a Happy Horse watermark unless it is turned off. Runs on the DashScope (Global) key: a workspace created with the Global deployment scope (Tokyo, or Singapore for Wan), priced lower than International because inference may run anywhere, including the Chinese mainland. Images and frames only: Global workspaces have no temporary upload for reference video and audio."
     },
     {
       "id": "happyhorse-1.1-r2v-global",
@@ -1228,7 +1228,7 @@
           "1080P": 0.18
         }
       },
-      "notes": "Reference-to-video with 1–9 images (shortest side at least 400px, ratio between 1:2.5 and 2.5:1, up to 20MB each — smaller images are upscaled automatically at submit), bound in the prompt as [Image 1], [Image 2]… exactly like the character chips do. Reference images never shorten the output — HappyHorse has no reference-video budget. Upstream adds a Happy Horse watermark unless it is turned off. Runs on the DashScope (Global) key: a Singapore workspace created with the Global deployment scope, priced lower than International because inference may run anywhere, including the Chinese mainland. Images and frames only until reference video and audio are verified on that key."
+      "notes": "Reference-to-video with 1–9 images (shortest side at least 400px, ratio between 1:2.5 and 2.5:1, up to 20MB each — smaller images are upscaled automatically at submit), bound in the prompt as [Image 1], [Image 2]… exactly like the character chips do. Reference images never shorten the output — HappyHorse has no reference-video budget. Upstream adds a Happy Horse watermark unless it is turned off. Runs on the DashScope (Global) key: a workspace created with the Global deployment scope (Tokyo, or Singapore for Wan), priced lower than International because inference may run anywhere, including the Chinese mainland. Images and frames only: Global workspaces have no temporary upload for reference video and audio."
     },
     {
       "id": "happyhorse-1.0-video-edit",
