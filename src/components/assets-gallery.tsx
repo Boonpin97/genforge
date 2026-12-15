@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import TaskCard, { type EditVideoSource } from "./task-card";
 import { ASSET_DND } from "./drop-zone";
 import {
@@ -23,6 +23,40 @@ const MIN_COL_PX: Record<ThumbSize, number> = {
   medium: 200,
   small: 140,
 };
+
+function TileVideo({ src }: { src?: string }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || near) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setNear(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: "400px 0px" }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [near]);
+  return (
+    <video
+      ref={ref}
+      src={near ? src : undefined}
+      muted
+      playsInline
+      loop
+      draggable={false}
+      preload="metadata"
+      className="w-full h-full object-cover bg-black"
+      onMouseEnter={(e) => void e.currentTarget.play().catch(() => {})}
+      onMouseLeave={(e) => e.currentTarget.pause()}
+    />
+  );
+}
 
 function timeAgo(ts: number): string {
   const s = Math.max(1, Math.floor((Date.now() - ts) / 1000));
@@ -118,23 +152,15 @@ function Tile({
     >
       <div className="relative aspect-video bg-black/50 flex items-center justify-center overflow-hidden">
         {preview === "video" && (
-          <video
-            src={task.videoUrl}
-            muted
-            playsInline
-            loop
-            draggable={false}
-            preload="metadata"
-            className="w-full h-full object-cover bg-black"
-            onMouseEnter={(e) => void e.currentTarget.play().catch(() => {})}
-            onMouseLeave={(e) => e.currentTarget.pause()}
-          />
+          <TileVideo src={task.videoUrl} />
         )}
         {preview === "image" && (
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={task.imageUrls![0]}
             alt={task.prompt || "generated image"}
+            loading="lazy"
+            decoding="async"
             className="w-full h-full object-cover"
           />
         )}

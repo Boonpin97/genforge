@@ -3,7 +3,7 @@ import { ApiErrorLike, errorStatus } from "@/lib/errors";
 import { requireModel } from "@/lib/config";
 import { checkVideo } from "@/lib/policy-check";
 import type { MediaPayload } from "@/lib/types";
-import { retryRequest, sendVideo } from "@/lib/video-retry";
+import { retryRequest, sendVideo, timeSeed } from "@/lib/video-retry";
 
 export const maxDuration = 60;
 
@@ -81,16 +81,18 @@ export async function POST(req: NextRequest) {
     if (body.resolution) request.resolution = body.resolution;
     if (policy.audio && typeof body.audio === "boolean")
       request.generate_audio = body.audio;
-    if (policy.seed && typeof body.seed === "number") request.seed = body.seed;
+    const seed = typeof body.seed === "number" ? body.seed : body.retry ? timeSeed() : undefined;
+    if (policy.seed && seed !== undefined) request.seed = seed;
 
     const sent = await sendVideo({ service: "openrouter", path: "/videos", json: request });
     if (!sent.ok) return NextResponse.json(sent.error, { status: sent.status });
 
     const retry = await retryRequest(
       body.retry,
-      request.seed,
+      seed,
       { service: "openrouter", path: "/videos", json: request },
-      sent.taskId
+      sent.taskId,
+      !policy.seed
     );
     return NextResponse.json({
       taskId: sent.taskId,

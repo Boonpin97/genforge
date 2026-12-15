@@ -538,12 +538,20 @@ function RetryLog({
   const active = task.status === "queued" || task.status === "running";
   const winner = retry.attempts.find((a) => a.status === "succeeded");
   const limit = retry.max ? `of ${retry.max}` : "with no limit";
+  const showSeed = !retry.seedless || retry.seedSent !== undefined;
+  const seedNote = !retry.seedless
+    ? null
+    : retry.seedSent
+      ? "This model has no seed parameter: the seed is sent, but the model ignores it."
+      : retry.seedSent === false
+        ? "This model has no seed parameter, so the seed is not sent. It only numbers the attempts."
+        : null;
   const summary = winner
-    ? `Succeeded on attempt ${retry.attempts.indexOf(winner) + 1}${retry.seedless ? "" : ` with seed ${winner.seed}`}.`
+    ? `Succeeded on attempt ${retry.attempts.indexOf(winner) + 1}${showSeed ? ` with seed ${winner.seed}` : ""}.`
     : active && retry.stopped
       ? `Stopped. No new attempts will start. Attempt ${n} is already rendering; if it succeeds, the video is kept.`
       : active
-        ? `Attempt ${n} ${limit}. Each failure ${retry.seedless ? "sends the same request again" : "starts the next seed"}.`
+        ? `Attempt ${n} ${limit}. Each failure ${showSeed ? "starts the next seed" : "sends the same request again"}.`
         : `Ended after ${n} attempt${n === 1 ? "" : "s"}.`;
   const canStop = active && !retry.stopped && !retry.done && Boolean(onStop);
 
@@ -571,18 +579,19 @@ function RetryLog({
           </Btn>
         )}
       </div>
+      {seedNote && <p className="text-2xs text-muted">{seedNote}</p>}
       <ol className="max-h-48 overflow-y-auto space-y-1">
         {retry.attempts.map((a, i) => {
           const label = ATTEMPT_LABEL[a.status];
           return (
             <li
               key={`${a.seed}-${i}`}
-              className={`grid ${retry.seedless ? "grid-cols-[2.5rem_5.5rem_1fr]" : "grid-cols-[2.5rem_7.5rem_5.5rem_1fr]"} gap-2 items-baseline text-2xs ${
+              className={`grid ${showSeed ? "grid-cols-[2.5rem_7.5rem_5.5rem_1fr]" : "grid-cols-[2.5rem_5.5rem_1fr]"} gap-2 items-baseline text-2xs ${
                 a === current && active ? "text-ink" : "text-muted"
               }`}
             >
               <span className="font-mono">#{i + 1}</span>
-              {!retry.seedless && <span className="font-mono">seed {a.seed}</span>}
+              {showSeed && <span className="font-mono">seed {a.seed}</span>}
               <span className={label.tone}>{label.text}</span>
               <span className="truncate" title={a.error}>
                 {a.error || ""}
@@ -651,6 +660,7 @@ export default function TaskCard({
   const paramEntries = Object.entries(task.params || {}).filter(
     ([k]) =>
       k !== "rewrite" &&
+      (k !== "seed" || !task.retry?.seedless || task.retry.seedSent !== undefined) &&
       (k !== "duration" || now - task.createdAt <= 86_400_000)
   );
 

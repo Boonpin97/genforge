@@ -255,6 +255,7 @@ export type RetryAttempt = {
 export type RetryInfo = {
   max: number | null;
   seedless?: boolean;
+  seedSent?: boolean;
   stopped: boolean;
   done: boolean;
   attempts: RetryAttempt[];
@@ -328,6 +329,8 @@ export type RewriteSettings = {
   audio?: string;
 };
 
+export type SavedLook = { name: string; description: string };
+
 export type RewriteJob = {
   id: string;
   projectId: string | null;
@@ -337,6 +340,8 @@ export type RewriteJob = {
   sig: string;
   model: string;
   thinking?: boolean;
+  keepLooks?: boolean;
+  looks?: SavedLook[];
   skill?: string;
   settings?: RewriteSettings;
   imageCount?: number;

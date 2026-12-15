@@ -15,6 +15,34 @@ function readIndex(): Promise<StoredAsset[]> {
   return readJsonArray<StoredAsset>(INDEX_FILE);
 }
 
+let byIdCache: { key: string; map: Map<string, StoredAsset> } | null = null;
+let byIdLoading: { key: string; promise: Promise<Map<string, StoredAsset>> } | null = null;
+
+async function assetById(id: string): Promise<StoredAsset | undefined> {
+  let key = "";
+  try {
+    const st = await fs.stat(INDEX_FILE);
+    key = `${st.mtimeMs}:${st.size}`;
+  } catch {
+    return undefined;
+  }
+  if (byIdCache?.key === key) return byIdCache.map.get(id);
+  let loading = byIdLoading?.key === key ? byIdLoading.promise : null;
+  if (!loading) {
+    const promise = readIndex().then((list) => {
+      const map = new Map(list.map((a) => [a.id, a]));
+      byIdCache = { key, map };
+      return map;
+    });
+    byIdLoading = { key, promise };
+    promise.catch(() => {}).finally(() => {
+      if (byIdLoading?.promise === promise) byIdLoading = null;
+    });
+    loading = promise;
+  }
+  return (await loading).get(id);
+}
+
 function writeIndex(list: StoredAsset[]): Promise<void> {
   return writeJsonAtomic(INDEX_FILE, list);
 }
@@ -432,8 +460,7 @@ export async function getAssetFileMeta(
   filename: string;
 } | null> {
   if (!ID_RE.test(id) || !Number.isInteger(index) || index < 0) return null;
-  const list = await readIndex();
-  const asset = list.find((a) => a.id === id);
+  const asset = await assetById(id);
   if (!asset) return null;
   const entry = kind === "result" ? asset.results[index] : undefined;
   const refFile = kind === "ref" ? asset.refs[index]?.file : undefined;

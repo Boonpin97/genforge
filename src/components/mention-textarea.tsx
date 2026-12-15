@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Character } from "@/lib/types";
 import { charImgUrl } from "@/lib/types";
+import { ASSET_DND } from "./drop-zone";
 
 export type MediaMention = {
   token: string;
@@ -73,7 +74,30 @@ function makeChip(token: string, thumb?: string, text?: string): HTMLElement {
   return chip;
 }
 
-type Seg = { node: Node; start: number; len: number };
+const ZWSP = "\u200B";
+
+function visibleLen(raw: string): number {
+  let n = 0;
+  for (const ch of raw) if (ch !== ZWSP) n++;
+  return n;
+}
+
+function rawOffset(raw: string, k: number): number {
+  let i = 0;
+  let c = 0;
+  while (i < raw.length) {
+    if (raw[i] === ZWSP) {
+      i++;
+      continue;
+    }
+    if (c === k) break;
+    c++;
+    i++;
+  }
+  return i;
+}
+
+type Seg = { node: Node; start: number; len: number; raw: string };
 type Point = { node: Node; offset: number; pos: number };
 type Scan = { text: string; segs: Seg[]; points: Point[]; caret: number };
 
@@ -94,10 +118,11 @@ function scan(root: Node, anchor?: { node: Node; offset: number } | null): Scan 
         hit(text.length);
       const n = kids[i];
       if (n.nodeType === 3) {
-        const s = n.nodeValue || "";
+        const raw = n.nodeValue || "";
+        const s = raw.includes(ZWSP) ? raw.split(ZWSP).join("") : raw;
         if (anchor && anchor.node === n)
-          hit(text.length + Math.min(anchor.offset, s.length));
-        segs.push({ node: n, start: text.length, len: s.length });
+          hit(text.length + visibleLen(raw.slice(0, anchor.offset)));
+        segs.push({ node: n, start: text.length, len: s.length, raw });
         text += s;
         if (s.length) seen = true;
         continue;
@@ -148,7 +173,7 @@ function toDom(s: Scan, target: number): [Node, number] | null {
   let best: [Node, number] | null = null;
   for (const seg of s.segs) {
     if (target >= seg.start && target <= seg.start + seg.len) {
-      best = [seg.node, target - seg.start];
+      best = [seg.node, rawOffset(seg.raw, target - seg.start)];
       if (target < seg.start + seg.len) return best;
     }
   }
@@ -208,6 +233,110 @@ export default function MentionTextArea({
   const histPos = useRef(0);
   const commitTimer = useRef<number | undefined>(undefined);
   const composing = useRef(false);
+
+  const dragFrom = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const dragSrc = useRef<{ a: number; b: number } | null>(null);
+
+  useEffect(() => {
+    const chipEdge = (
+      x: number,
+      y: number,
+      side?: "before" | "after"
+    ): { node: Node; offset: number } | null => {
+      const root = ref.current;
+      if (!root) return null;
+      const at = (chip: HTMLElement, after: boolean) => {
+        const parent = chip.parentNode!;
+        const i = Array.prototype.indexOf.call(parent.childNodes, chip);
+        return { node: parent, offset: after ? i + 1 : i };
+      };
+      const hit = document.elementFromPoint(x, y)?.closest<HTMLElement>(".mention-chip");
+      if (hit && root.contains(hit)) {
+        const r = hit.getBoundingClientRect();
+        return at(hit, side ? side === "after" : x >= r.left + r.width / 2);
+      }
+      const box = root.getBoundingClientRect();
+      const left = box.left + parseFloat(getComputedStyle(root).paddingLeft || "0");
+      for (const chip of root.querySelectorAll<HTMLElement>(".mention-chip")) {
+        const r = chip.getBoundingClientRect();
+        if (y >= r.top && y <= r.bottom && x < r.left && r.left <= left + 4)
+          return at(chip, false);
+      }
+      return null;
+    };
+    const caretAt = (x: number, y: number): { node: Node; offset: number } | null => {
+      const r = document.caretRangeFromPoint?.(x, y);
+      return r && ref.current?.contains(r.startContainer)
+        ? { node: r.startContainer, offset: r.startOffset }
+        : null;
+    };
+    const fix = () => {
+      const from = dragFrom.current;
+      const sel = document.getSelection();
+      if (!from || !from.moved || !sel || !sel.rangeCount || !last.current) return;
+      const forward =
+        last.current.y > from.y + 8 ||
+        (Math.abs(last.current.y - from.y) <= 8 && last.current.x > from.x);
+      const a = chipEdge(from.x, from.y, forward ? "before" : "after");
+      const f = chipEdge(last.current.x, last.current.y);
+      if (!a && !f) return;
+      const anchor = a ?? { node: sel.anchorNode!, offset: sel.anchorOffset };
+      const focus = f ?? caretAt(last.current.x, last.current.y) ?? {
+        node: sel.focusNode!,
+        offset: sel.focusOffset,
+      };
+      if (
+        sel.anchorNode === anchor.node &&
+        sel.anchorOffset === anchor.offset &&
+        sel.focusNode === focus.node &&
+        sel.focusOffset === focus.offset
+      )
+        return;
+      sel.setBaseAndExtent(anchor.node, anchor.offset, focus.node, focus.offset);
+    };
+    const last = { current: null as { x: number; y: number } | null };
+    const move = (e: MouseEvent) => {
+      const from = dragFrom.current;
+      if (!from) return;
+      last.current = { x: e.clientX, y: e.clientY };
+      if (Math.abs(e.clientX - from.x) + Math.abs(e.clientY - from.y) > 3) from.moved = true;
+      fix();
+    };
+    const up = (e: MouseEvent) => {
+      if (!dragFrom.current) return;
+      last.current = { x: e.clientX, y: e.clientY };
+      fix();
+      dragFrom.current = null;
+      last.current = null;
+    };
+    document.addEventListener("selectionchange", fix);
+    document.addEventListener("mousemove", move);
+    document.addEventListener("mouseup", up);
+    return () => {
+      document.removeEventListener("selectionchange", fix);
+      document.removeEventListener("mousemove", move);
+      document.removeEventListener("mouseup", up);
+    };
+  }, []);
+
+  useEffect(() => {
+    const paint = () => {
+      const root = ref.current;
+      if (!root) return;
+      const sel = document.getSelection();
+      const range =
+        sel && sel.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0) : null;
+      const inside = range && root.contains(range.commonAncestorContainer);
+      root.querySelectorAll<HTMLElement>(".mention-chip").forEach((chip) => {
+        chip.classList.toggle(
+          "mention-chip-selected",
+          Boolean(inside && range.intersectsNode(chip))
+        );
+      });
+    };
+    document.addEventListener("selectionchange", paint);
+    return () => document.removeEventListener("selectionchange", paint);
+  }, []);
 
   useEffect(() => {
     if (!menu && !chipCharacters) return;
@@ -303,6 +432,8 @@ export default function MentionTextArea({
       if (m.index < last) continue;
       if (m.index > last)
         frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+      if (m.index > 0 && text[m.index - 1] === "\n")
+        frag.appendChild(document.createTextNode(ZWSP));
       frag.appendChild(makeChip(m.token, m.thumb, m.ser));
       last = m.index + m.len;
     }
@@ -550,6 +681,66 @@ export default function MentionTextArea({
       ]
     : [];
 
+  function offsetOf(node: Node, offset: number): number {
+    const root = ref.current;
+    return root ? scan(root, { node, offset }).caret : -1;
+  }
+
+  function announceNames(prev: string, next: string) {
+    if (!chipCharacters || !onPickCharacter) return;
+    for (const c of characters) {
+      const name = (c.name || "").trim();
+      if (!name || c.hidden) continue;
+      const re = new RegExp(`(?<![\\w])${escapeRe(name)}(?![\\w-])`);
+      if (re.test(next) && !re.test(prev)) onPickCharacter(c, "typed");
+    }
+  }
+
+  function dropText(e: React.DragEvent<HTMLDivElement>) {
+    const types = Array.from(e.dataTransfer.types || []);
+    if (types.includes("Files") || types.includes(ASSET_DND)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const src = dragSrc.current;
+    dragSrc.current = null;
+    const raw = e.dataTransfer
+      .getData("text/plain")
+      .replace(/\r\n?/g, "\n")
+      .split(ZWSP)
+      .join("");
+    const root = ref.current;
+    if (!raw || !root) return;
+    const prev = serialize(root);
+    const r = document.caretRangeFromPoint?.(e.clientX, e.clientY);
+    let pos =
+      r && root.contains(r.startContainer)
+        ? offsetOf(r.startContainer, r.startOffset)
+        : prev.length;
+    if (pos < 0) pos = prev.length;
+    let base = prev;
+    if (src) {
+      if (pos >= src.a && pos <= src.b) return;
+      base = prev.slice(0, src.a) + prev.slice(src.b);
+      if (pos > src.b) pos -= src.b - src.a;
+    }
+    let text = raw;
+    if (maxLength) {
+      const room = maxLength - base.length;
+      if (room <= 0) return;
+      text = text.slice(0, room);
+    }
+    const next = base.slice(0, pos) + text + base.slice(pos);
+    root.focus();
+    commit();
+    renderText(next);
+    emit(next);
+    setCaret(pos + text.length);
+    caretIntoView();
+    commit();
+    setMenu(null);
+    announceNames(prev, next);
+  }
+
   function pick(i: number) {
     const root = ref.current;
     const item = items[i];
@@ -585,6 +776,9 @@ export default function MentionTextArea({
           )
         : makeChip(item.token, item.thumb);
     range.insertNode(chip);
+    const before = chip.previousSibling;
+    if (before?.nodeType === 3 && (before.nodeValue || "").endsWith("\n"))
+      chip.before(document.createTextNode(ZWSP));
     const space = document.createTextNode(" ");
     chip.after(space);
     range.setStart(space, 1);
@@ -610,6 +804,42 @@ export default function MentionTextArea({
         aria-multiline="true"
         data-placeholder={placeholder}
         spellCheck={false}
+        onMouseDown={(e) => {
+          dragFrom.current =
+            e.button === 0 && !e.shiftKey && e.detail === 1
+              ? { x: e.clientX, y: e.clientY, moved: false }
+              : null;
+        }}
+        onDragStart={(e) => {
+          const t = e.target as Node;
+          const el = t.nodeType === 1 ? (t as HTMLElement) : t.parentElement;
+          if (el?.closest(".mention-chip")) {
+            e.preventDefault();
+            return;
+          }
+          dragSrc.current = null;
+          const sel = window.getSelection();
+          if (!sel || !sel.rangeCount || sel.isCollapsed) return;
+          const range = sel.getRangeAt(0);
+          const a = offsetOf(range.startContainer, range.startOffset);
+          const b = offsetOf(range.endContainer, range.endOffset);
+          if (a < 0 || b <= a) return;
+          dragSrc.current = { a, b };
+          const tmp = document.createElement("div");
+          tmp.appendChild(range.cloneContents());
+          e.dataTransfer.clearData();
+          e.dataTransfer.setData("text/plain", serialize(tmp));
+          e.dataTransfer.effectAllowed = "copyMove";
+        }}
+        onDragEnd={() => {
+          dragSrc.current = null;
+        }}
+        onDragOver={(e) => {
+          const types = Array.from(e.dataTransfer.types || []);
+          if (types.includes("Files") || types.includes(ASSET_DND)) return;
+          e.preventDefault();
+        }}
+        onDrop={dropText}
         onInput={() => {
           const s = readScan();
           if (s && overLimit(s)) return;
@@ -707,14 +937,7 @@ export default function MentionTextArea({
               caretIntoView();
             }
             commit();
-            if (chipCharacters && onPickCharacter) {
-              for (const c of characters) {
-                const name = (c.name || "").trim();
-                if (!name || c.hidden) continue;
-                const re = new RegExp(`(?<![\\w])${escapeRe(name)}(?![\\w-])`);
-                if (re.test(s.text) && !re.test(prev)) onPickCharacter(c, "typed");
-              }
-            }
+            announceNames(prev, s.text);
           });
         }}
         onKeyDown={(e) => {
@@ -723,6 +946,10 @@ export default function MentionTextArea({
           const mod = e.ctrlKey || e.metaKey;
           if (mod && !e.altKey) {
             const k = e.key.toLowerCase();
+            if (k === "b" || k === "i" || k === "u") {
+              e.preventDefault();
+              return;
+            }
             if (k === "z" && !e.shiftKey) {
               e.preventDefault();
               undo();

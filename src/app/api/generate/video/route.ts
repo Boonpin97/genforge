@@ -5,7 +5,7 @@ import { requireModel } from "@/lib/config";
 import { checkVideo } from "@/lib/policy-check";
 import { editStyle, upstreamModelId } from "@/lib/model-catalog";
 import type { MediaPayload, MediaType } from "@/lib/types";
-import { retryRequest, sendVideo } from "@/lib/video-retry";
+import { retryRequest, seedSentFor, sendVideo, timeSeed } from "@/lib/video-retry";
 
 export const maxDuration = 60;
 
@@ -130,9 +130,11 @@ export async function POST(req: NextRequest) {
     const parameters: Record<string, unknown> = {
       resolution: body.resolution || policy.resolutions[policy.resolutions.length - 1],
     };
+    const seed = typeof body.seed === "number" ? body.seed : body.retry ? timeSeed() : undefined;
+    const sendSeed = seed !== undefined && seedSentFor(provider, policy.seed);
     if (isHH) {
       parameters.watermark = policy.watermark && Boolean(body.watermark);
-      if (typeof body.seed === "number" && policy.seed) parameters.seed = body.seed;
+      if (sendSeed) parameters.seed = seed;
       parameters.audio_setting = body.keepAudio === false ? "auto" : "origin";
     }
     const ratioFollowsInput =
@@ -147,7 +149,7 @@ export async function POST(req: NextRequest) {
       }
       if (typeof body.duration === "number") parameters.duration = body.duration;
       if (typeof body.audio === "boolean" && policy.audio) parameters.audio = body.audio;
-      if (typeof body.seed === "number" && policy.seed) parameters.seed = body.seed;
+      if (sendSeed) parameters.seed = seed;
       if (taskType && style === "happywan") parameters.reference_task_type = taskType;
     }
 
@@ -169,7 +171,7 @@ export async function POST(req: NextRequest) {
 
     const retry = await retryRequest(
       body.retry,
-      parameters.seed,
+      seed,
       request,
       sent.taskId,
       !policy.seed

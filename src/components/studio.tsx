@@ -454,21 +454,46 @@ export default function Studio({
     [models]
   );
 
+  const assetLoad = useRef<{ busy: string | null; again: boolean; project: string }>({
+    busy: null,
+    again: false,
+    project: "",
+  });
   const loadAssets = useCallback(() => {
-    fetch(`/api/assets?project=${projectId === null ? "none" : projectId}`, { cache: "no-store" })
-      .then((r) => r.json())
-      .then((d) => {
-        if (!Array.isArray(d.assets)) return;
-        const all = (d.assets as StoredAsset[]).map(assetToTask);
-        setAssets(all);
-        const resumable = all.filter((t) => t.taskId && t.status === "queued");
-        if (resumable.length)
-          setTasks((list) => [
-            ...resumable.filter((r) => !list.some((x) => x.id === r.id)),
-            ...list,
-          ]);
-      })
-      .catch(() => {});
+    const key = projectId === null ? "none" : projectId;
+    const gate = assetLoad.current;
+    gate.project = key;
+    if (gate.busy === key) {
+      gate.again = true;
+      return;
+    }
+    gate.busy = key;
+    gate.again = false;
+    const run = () =>
+      fetch(`/api/assets?project=${key}`, { cache: "no-store" })
+        .then((r) => r.json())
+        .then((d) => {
+          if (gate.project !== key || !Array.isArray(d.assets)) return;
+          const all = (d.assets as StoredAsset[]).map(assetToTask);
+          setAssets(all);
+          const resumable = all.filter((t) => t.taskId && t.status === "queued");
+          if (resumable.length)
+            setTasks((list) => [
+              ...resumable.filter((r) => !list.some((x) => x.id === r.id)),
+              ...list,
+            ]);
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (gate.busy !== key) return;
+          if (gate.again && gate.project === key) {
+            gate.again = false;
+            void run();
+            return;
+          }
+          gate.busy = null;
+        });
+    void run();
   }, [projectId]);
 
   useEffect(() => {

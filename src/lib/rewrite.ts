@@ -1,4 +1,25 @@
-import type { RewriteSettings } from "./types";
+import type { RewriteSettings, SavedLook } from "./types";
+
+export function lookToken(name: string): string {
+  return `{{look:${name}}}`;
+}
+
+export function lookText(description: string): string {
+  return description.trim().replace(/[\s.。]+$/u, "");
+}
+
+export function fillLooks(text: string, looks: SavedLook[]): string {
+  return text.replace(
+    /(\s*\(\s*)?\{\{\s*look\s*:\s*([^{}]+?)\s*\}\}(\s*\))?/gi,
+    (_all, open: string | undefined, name: string, close: string | undefined) => {
+      const key = name.trim().toLowerCase();
+      const look = looks.find((l) => l.name.trim().toLowerCase() === key);
+      const desc = look ? lookText(look.description) : "";
+      if (!desc) return open && close ? "" : `${open ?? ""}${close ?? ""}`;
+      return `${open ?? ""}${desc}${close ?? ""}`;
+    }
+  );
+}
 
 export const REWRITE_SYSTEM_PROMPT =`You are a request organizer for the wan3.0 reference-to-video (R2V) model. You reorganize the user's raw request and their attached material references into one clean, structured, directly submittable R2V request body. You only format and organize: never enrich the story, never add content the user did not provide, never call any generation API.
 

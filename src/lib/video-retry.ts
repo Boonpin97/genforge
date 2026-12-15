@@ -8,6 +8,9 @@ import {
 } from "./dashscope";
 import { openrouter } from "./openrouter";
 import { withFileLock, writeJsonAtomic } from "./json-file";
+import { requireModel } from "./config";
+import { callCustom } from "./custom-api";
+import { encodeCustomTask } from "./custom-task";
 import { assetDir, failAsset, setAssetRetry } from "./assets";
 import type { ApiError, RetryAttempt, RetryInfo, StoredAsset } from "./types";
 
@@ -15,7 +18,7 @@ export const MAX_SEED = 2147483647;
 const ADVANCE_STALE_MS = 90_000;
 
 export type UpstreamVideoRequest = {
-  service: DashService | "openrouter";
+  service: DashService | "openrouter" | "custom";
   path: string;
   headers?: Record<string, string>;
   json: Record<string, unknown>;
@@ -25,7 +28,34 @@ export type SendResult =
   | { ok: true; taskId: string; requestId: string | null; status: string }
   | { ok: false; status: number; error: ApiError };
 
+export const SEED_IGNORING_SERVICES = new Set(["dashscope", "dsglobal", "qwencloud"]);
+
+export function seedSentFor(service: string, modelHasSeed: boolean): boolean {
+  return modelHasSeed || service === "custom" || SEED_IGNORING_SERVICES.has(service);
+}
+
+export const timeSeed = () => Math.floor(Date.now() / 1000) % (MAX_SEED + 1);
+
+async function sendCustomVideo(req: UpstreamVideoRequest): Promise<SendResult> {
+  const entry = await requireModel(req.path, "video");
+  const sub = await callCustom(entry, req.json);
+  if (!sub.ok) return sub;
+  if ("pollUrl" in sub && sub.pollUrl)
+    return { ok: true, taskId: encodeCustomTask({ poll: sub.pollUrl }), requestId: null, status: "PENDING" };
+  if (sub.result && /^https?:/i.test(sub.result))
+    return { ok: true, taskId: encodeCustomTask({ result: sub.result }), requestId: null, status: "PENDING" };
+  return {
+    ok: false,
+    status: 502,
+    error: {
+      code: "EmptyResult",
+      message: "The API returned the video inline (base64). Use async mode or an API that returns a URL.",
+    },
+  };
+}
+
 export async function sendVideo(req: UpstreamVideoRequest): Promise<SendResult> {
+  if (req.service === "custom") return sendCustomVideo(req);
   if (req.service === "openrouter") {
     const res = await openrouter(req.path, { method: "POST", json: req.json });
     const out = res.body as {
@@ -86,9 +116,10 @@ export async function sendVideo(req: UpstreamVideoRequest): Promise<SendResult> 
   };
 }
 
-function withSeed(req: UpstreamVideoRequest, seed: number, seedless?: boolean): UpstreamVideoRequest {
-  if (seedless) return req;
-  if (req.service === "openrouter") return { ...req, json: { ...req.json, seed } };
+function withSeed(req: UpstreamVideoRequest, seed: number, send: boolean): UpstreamVideoRequest {
+  if (!send) return req;
+  if (req.service === "openrouter" || req.service === "custom")
+    return { ...req, json: { ...req.json, seed } };
   const parameters = (req.json.parameters || {}) as Record<string, unknown>;
   return { ...req, json: { ...req.json, parameters: { ...parameters, seed } } };
 }
@@ -97,6 +128,7 @@ type RetryState = {
   request: UpstreamVideoRequest | null;
   max: number | null;
   seedless?: boolean;
+  seedSent?: boolean;
   stopped: boolean;
   done: boolean;
   advancing?: { from: string; at: number };
@@ -139,6 +171,7 @@ function info(s: RetryState): RetryInfo {
   return {
     max: s.max,
     ...(s.seedless ? { seedless: true } : {}),
+    ...(s.seedSent !== undefined ? { seedSent: s.seedSent } : {}),
     stopped: s.stopped,
     done: s.done,
     attempts: s.attempts,
@@ -172,6 +205,8 @@ function submitCanRetryLater(status: number, code: string | undefined): boolean 
 const nextSeed = (seed: number) => (seed >= MAX_SEED ? 0 : seed + 1);
 
 const CANCELLABLE = new Set(["dashscope", "dsglobal", "qwencloud", "tokenplan"]);
+
+const sendsSeed = (s: RetryState) => !s.seedless || s.seedSent === true;
 
 export async function cancelUpstreamTask(
   service: string | undefined,
@@ -211,7 +246,7 @@ export async function startRetry(
   const state: RetryState = {
     request,
     max,
-    ...(seedless ? { seedless: true } : {}),
+    ...(seedless ? { seedless: true, seedSent: seedSentFor(request.service, false) } : {}),
     stopped: false,
     done: false,
     attempts: [{ seed, taskId, status: "running", at: Date.now() }],
@@ -227,14 +262,14 @@ export async function retryRequest(
   taskId: string,
   seedless = false
 ): Promise<RetryInfo | null> {
-  if (seedless) seed = 0;
-  if (!ask || typeof ask.id !== "string" || typeof seed !== "number") return null;
+  if (!ask || typeof ask.id !== "string") return null;
+  const first = typeof seed === "number" ? seed : timeSeed();
   const max =
     typeof ask.max === "number" && Number.isInteger(ask.max) && ask.max >= 1
       ? Math.min(ask.max, 10_000)
       : null;
   try {
-    return await startRetry(ask.id, request, max, seed, taskId, seedless);
+    return await startRetry(ask.id, request, max, first, taskId, seedless);
   } catch {
     return null;
   }
@@ -256,7 +291,7 @@ function finalError(s: RetryState, last: ApiError, reason: "stopped" | "max" | "
         ? `Gave up after ${tries}, the limit you set.`
         : reason === "submit"
           ? `Gave up after ${tries}: the next attempt was rejected when it was sent.`
-          : `Gave up after ${tries}: ${s.seedless ? "another try" : "a new seed"} cannot fix this error.`;
+          : `Gave up after ${tries}: another attempt cannot fix this error.`;
   return { ...last, message: `${prefix} Last error: ${last.message}` };
 }
 
@@ -303,7 +338,7 @@ export async function reportFailure(
       kind: "send" as const,
       s,
       request: s.request,
-      seed: s.seedless ? last.seed + 1 : nextSeed(last.seed),
+      seed: nextSeed(last.seed),
     };
   });
 
@@ -321,7 +356,7 @@ export async function reportFailure(
 
   let sent: SendResult;
   try {
-    sent = await sendVideo(withSeed(plan.request, plan.seed, plan.s.seedless));
+    sent = await sendVideo(withSeed(plan.request, plan.seed, sendsSeed(plan.s)));
   } catch (e) {
     sent = {
       ok: false,

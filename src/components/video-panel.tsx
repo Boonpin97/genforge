@@ -7,6 +7,7 @@ import Link from "next/link";
 import DropZone, {
   AddTile,
   DropArea,
+  SortableTile,
   blobToDataUrl,
   fileToDataUrl,
   formatBytes,
@@ -47,6 +48,7 @@ import type {
   VideoTaskType,
 } from "@/lib/types";
 import { activeLook, charAudioUrl, charImgUrl } from "@/lib/types";
+import { lookText, lookToken } from "@/lib/rewrite";
 import {
   DEFAULT_MODELS,
   durationBounds,
@@ -348,6 +350,7 @@ export default function VideoPanel({
   const [rewriteJobId, setRewriteJobId] = useState<string | null>(null);
   const [rewriteThinking, setRewriteThinking] = useState(false);
   const [autoRewrite, setAutoRewrite] = useState(false);
+  const [keepLooks, setKeepLooks] = useState(true);
   const [autoSendJob, setAutoSendJob] = useState<string | null>(null);
   const [autoSendReady, setAutoSendReady] = useState(false);
   const thinkLoadedRef = useRef(false);
@@ -385,6 +388,8 @@ export default function VideoPanel({
           setRewriteThinking(true);
         if (localStorage.getItem("genforge.autoRewrite") === "1")
           setAutoRewrite(true);
+        if (localStorage.getItem("genforge.rewriteKeepLooks") === "0")
+          setKeepLooks(false);
       } catch {}
     });
     return () => cancelAnimationFrame(raf);
@@ -401,6 +406,12 @@ export default function VideoPanel({
       localStorage.setItem("genforge.autoRewrite", autoRewrite ? "1" : "0");
     } catch {}
   }, [autoRewrite]);
+  useEffect(() => {
+    if (!thinkLoadedRef.current) return;
+    try {
+      localStorage.setItem("genforge.rewriteKeepLooks", keepLooks ? "1" : "0");
+    } catch {}
+  }, [keepLooks]);
 
   const entry =
     models.find((m) => m.id === modelChoice) ??
@@ -410,11 +421,11 @@ export default function VideoPanel({
   const model = entry?.id ?? modelChoice;
   const policy = entry?.policy ?? FALLBACK_POLICY;
   const style = editStyle(entry);
-  const canRetry =
+  const seedReachesModel =
     policy.seed ||
     entry?.provider === "alibaba" ||
     entry?.provider === "alibaba-global" ||
-    entry?.provider === "tokenplan";
+    entry?.provider === "custom";
   const editOnly = style === "happyhorse";
   const mode: GenMode = editOnly
     ? "edit"
@@ -665,6 +676,7 @@ export default function VideoPanel({
     "Image" | "Video" | "Audio",
     { id: string; own: boolean }[]
   > | null>(null);
+  const manualMove = useRef(false);
   useEffect(() => {
     const ids = (k: MediaItem["kind"]) =>
       items
@@ -673,7 +685,9 @@ export default function VideoPanel({
     const order = { Image: ids("image"), Video: ids("video"), Audio: ids("audio") };
     const prev = mediaOrder.current;
     mediaOrder.current = order;
-    if (!prev) return;
+    const moved = manualMove.current;
+    manualMove.current = false;
+    if (!prev || moved) return;
     const maps: Record<string, Map<number, number>> = {};
     let changed = false;
     for (const k of ["Image", "Video", "Audio"] as const) {
@@ -1078,6 +1092,11 @@ export default function VideoPanel({
     lastFrame,
   ]);
 
+  function lookInText(text: string, c: Character): boolean {
+    const d = lookText(c.description || "");
+    return Boolean(d) && text.includes(d);
+  }
+
   function bindingLineFrom(list: MediaItem[], c: Character): string {
     const images: string[] = [];
     let n = 0;
@@ -1346,8 +1365,27 @@ export default function VideoPanel({
           characterStamp: p.stamp,
         });
     }
-    const same = out.length === cur.length && out.every((x, i) => x === cur[i]);
-    return same ? cur : out;
+    const inCur = new Set(cur);
+    const kept = new Set(out.filter((i) => inCur.has(i)));
+    const fresh = out.filter((i) => !inCur.has(i));
+    const ordered: MediaItem[] = [];
+    const placed = new Set<string>();
+    for (const i of cur) {
+      if (kept.has(i)) {
+        ordered.push(i);
+        continue;
+      }
+      const cid = i.characterId;
+      if (!cid || placed.has(cid)) continue;
+      const mine = fresh.filter((f) => f.characterId === cid);
+      if (!mine.length) continue;
+      ordered.push(...mine);
+      placed.add(cid);
+    }
+    for (const f of fresh) if (!placed.has(f.characterId ?? "")) ordered.push(f);
+    const same =
+      ordered.length === cur.length && ordered.every((x, i) => x === cur[i]);
+    return same ? cur : ordered;
   }
 
   const syncChain = useRef<Promise<unknown>>(Promise.resolve());
@@ -1461,6 +1499,37 @@ export default function VideoPanel({
     setItems((list) => list.map((i) => (i.id === id ? { ...i, ...patch } : i)));
   }
 
+  function withOwn(list: MediaItem[], item: MediaItem): MediaItem[] {
+    const at = list.findIndex((i) => i.characterId && i.kind === item.kind);
+    if (at < 0) return [...list, item];
+    return [...list.slice(0, at), item, ...list.slice(at)];
+  }
+
+  function moveItem(fromId: string, toId: string) {
+    if (fromId === toId) return;
+    const cur = itemsRef.current;
+    if (!cur.some((i) => i.id === fromId) || !cur.some((i) => i.id === toId)) return;
+    manualMove.current = true;
+    setItems((list) => {
+      const from = list.findIndex((i) => i.id === fromId);
+      const to = list.findIndex((i) => i.id === toId);
+      if (from < 0 || to < 0 || from === to) return list;
+      const next = [...list];
+      const [it] = next.splice(from, 1);
+      next.splice(to, 0, it);
+      return next;
+    });
+  }
+
+  function stepItem(id: string, dir: -1 | 1) {
+    const list = itemsRef.current;
+    const item = list.find((i) => i.id === id);
+    if (!item) return;
+    const same = list.filter((i) => i.kind === item.kind && i.state === "ready");
+    const target = same[same.indexOf(item) + dir];
+    if (target) moveItem(id, target.id);
+  }
+
   function removeItem(id: string) {
     const item = itemsRef.current.find((i) => i.id === id);
     const cid = item?.characterId;
@@ -1529,17 +1598,14 @@ export default function VideoPanel({
         }
         audCount++;
         const id = nextId();
-        setItems((list) => [
-          ...list,
-          {
+        setItems((list) => withOwn(list, {
             id,
             kind: "audio",
             name: `Audio ${audCount}`,
             size: file.size,
             previewUrl: URL.createObjectURL(file),
             state: "uploading",
-          },
-        ]);
+          }));
         (async () => {
           try {
             const { blob, trimmed, durationSec } = await trimAudioBlob(
@@ -1587,17 +1653,14 @@ export default function VideoPanel({
         vidCount++;
         const id = nextId();
         const previewUrl = URL.createObjectURL(file);
-        setItems((list) => [
-          ...list,
-          {
+        setItems((list) => withOwn(list, {
             id,
             kind: "video",
             name: `Video ${vidCount}`,
             size: file.size,
             previewUrl,
             state: "uploading",
-          },
-        ]);
+          }));
 
         (async () => {
           try {
@@ -1651,17 +1714,14 @@ export default function VideoPanel({
         }
         imgCount++;
         const id = nextId();
-        setItems((list) => [
-          ...list,
-          {
+        setItems((list) => withOwn(list, {
             id,
             kind: "image",
-            name: `Image ${imgCount}`,
+            name: file.name,
             size: file.size,
             previewUrl: "",
             state: "uploading",
-          },
-        ]);
+          }));
         try {
           const dataUrl = await fileToDataUrl(file);
           updateItem(id, { url: dataUrl, previewUrl: dataUrl, state: "ready" });
@@ -1902,7 +1962,9 @@ export default function VideoPanel({
         lines.push(
           `Image ${n} = ${i.name}${
             c
-              ? ` (character: ${c.name}${c.description ? ` — ${c.description}` : ""})`
+              ? keepLooks
+                ? ` (character: ${c.name} — saved look, added by the app: ${lookToken(c.name)})`
+                : ` (character: ${c.name}${c.description ? ` — ${c.description}` : ""})`
               : ""
           }`
         );
@@ -1938,6 +2000,7 @@ export default function VideoPanel({
       for (const i of list)
         if (i.kind === "image" && i.state === "ready" && i.url) {
           n++;
+          if (keepLooks && i.characterId) continue;
           src.push({ label: `Image ${n}`, url: i.previewUrl || i.url });
         }
     }
@@ -2011,6 +2074,12 @@ export default function VideoPanel({
           inventory,
           sig: readySig(list),
           thinking: rewriteThinking,
+          keepLooks,
+          looks: keepLooks
+            ? syncEnv.current.chars
+                .filter((c) => list.some((i) => i.characterId === c.id) && c.description?.trim())
+                .map((c) => ({ name: c.name, description: c.description }))
+            : undefined,
           projectId,
           model: entry?.id,
           editing: editMode,
@@ -2088,14 +2157,14 @@ export default function VideoPanel({
       notify(`Seed must be an integer in [0, ${MAX_SEED}]`);
       return;
     }
-    const retrying = canRetry && retryOn;
+    const retrying = retryOn;
     const maxTries = retrying && retryMax.trim() ? Number(retryMax) : undefined;
     if (maxTries !== undefined && (!Number.isInteger(maxTries) || maxTries < 1 || maxTries > 10000)) {
       notify("Max attempts must be a whole number from 1 to 10000, or empty for no limit");
       return;
     }
     const seedNum =
-      typedSeed ?? (retrying && policy.seed ? Math.floor(Date.now() / 1000) % (MAX_SEED + 1) : undefined);
+      typedSeed ?? (retrying ? Math.floor(Date.now() / 1000) % (MAX_SEED + 1) : undefined);
     const retryFields = retrying ? { retry: true, retryMax: maxTries } : {};
     if (frameMode) {
       const ff = firstFrame?.state === "ready" && firstFrame.url ? firstFrame : null;
@@ -2215,11 +2284,18 @@ export default function VideoPanel({
         ...describedOnly.filter((c) => !attached.some((a) => a.id === c.id)),
       ].filter((c) => !searchText.includes(`${c.name}:`));
       if (useRewritten) {
-        const extra = targets
-          .filter((c) => nameIndex(rewrote, c.name) < 0)
-          .map((c) => bindingLineFrom(working, c));
-        if (extra.length)
-          finalPrompt = `${sourceText}\n\n${extra.join("")}`.trim();
+        if (keepLooks) {
+          const lines = targets
+            .filter((c) => !lookInText(sourceText, c))
+            .map((c) => bindingLineFrom(working, c));
+          finalPrompt = lines.length ? lines.join("") + sourceText : sourceText;
+        } else {
+          const extra = targets
+            .filter((c) => nameIndex(rewrote, c.name) < 0)
+            .map((c) => bindingLineFrom(working, c));
+          if (extra.length)
+            finalPrompt = `${sourceText}\n\n${extra.join("")}`.trim();
+        }
       } else {
         const lines = targets.map((c) => bindingLineFrom(working, c));
         finalPrompt = lines.length ? lines.join("") + sourceText : sourceText;
@@ -2310,6 +2386,10 @@ export default function VideoPanel({
     .join("|");
 
   const activeText = (promptTab === "rewritten" ? rewrote : prompt).trim();
+  const keptLookNames = chars
+    .filter((c) => items.some((i) => i.characterId === c.id) || (!c.hidden && nameIndex(rewrote, c.name) >= 0))
+    .filter((c) => !lookInText(rewrote, c))
+    .map((c) => c.name);
   const shortPromptWarn = warnedText !== null && warnedText === activeText;
 
   const [mounted, setMounted] = useState(false);
@@ -2361,6 +2441,16 @@ export default function VideoPanel({
               checked={autoRewrite}
               onChange={setAutoRewrite}
               label="Auto"
+            />
+          </span>
+          <span
+            title="Keep looks: each character's saved look description is sent word for word when you generate. Rewrite gets neither the description nor the character's images, so it cannot describe the character differently."
+            className="shrink-0"
+          >
+            <Toggle
+              checked={keepLooks}
+              onChange={setKeepLooks}
+              label="Keep looks"
             />
           </span>
           <Btn
@@ -2431,6 +2521,11 @@ export default function VideoPanel({
               </span>
               <span>{rewrote.length}/{PROMPT_CAP}</span>
             </div>
+            {keepLooks && keptLookNames.length > 0 && rewrote.trim() && (
+              <p className="mt-1.5 text-xs text-muted">
+                Saved looks for {keptLookNames.join(", ")} are added word for word when you generate.
+              </p>
+            )}
             {rewriteNotes && rewrote.trim() && !rewriting && (
               <div className="mt-2 rounded-md border border-warn/40 bg-warn/10 px-3 py-2">
                 <p className="text-xs font-medium text-warn">
@@ -2726,9 +2821,22 @@ export default function VideoPanel({
 
             {items.length > 0 && (
               <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-                {items.map((item) => (
-                  <div
+                {items.map((item) => {
+                  const orderable = item.state === "ready" && item.kind !== "audio";
+                  const sameKind = orderable
+                    ? item.kind === "image"
+                      ? images.filter((i) => i.state === "ready")
+                      : videos.filter((i) => i.state === "ready")
+                    : [];
+                  const pos = sameKind.indexOf(item);
+                  const kindLabel = item.kind === "image" ? "Image" : "Video";
+                  return (
+                  <SortableTile
                     key={item.id}
+                    id={item.id}
+                    group="video-refs"
+                    onMove={moveItem}
+                    disabled={!orderable}
                     className="relative border border-line rounded-md overflow-hidden bg-panel2 group"
                   >
                     <div className="aspect-video bg-black/40 flex items-center justify-center overflow-hidden">
@@ -2752,6 +2860,7 @@ export default function VideoPanel({
                           <img
                             src={item.previewUrl}
                             alt={item.name}
+                            draggable={false}
                             className="w-full h-full object-cover"
                           />
                         )
@@ -2795,8 +2904,34 @@ export default function VideoPanel({
                     >
                       ✕
                     </button>
-                  </div>
-                ))}
+                    {sameKind.length > 1 && (
+                      <div className="absolute top-1.5 left-1.5 flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                        {([-1, 1] as const).map((dir) => {
+                          const to = pos + dir;
+                          const off = to < 0 || to >= sameKind.length;
+                          return (
+                            <button
+                              key={dir}
+                              type="button"
+                              disabled={off}
+                              onClick={() => stepItem(item.id, dir)}
+                              title={off ? undefined : `Make this ${kindLabel} ${to + 1}`}
+                              aria-label={
+                                dir < 0
+                                  ? `Move ${item.name} earlier`
+                                  : `Move ${item.name} later`
+                              }
+                              className="w-7 h-7 rounded-md bg-black/65 backdrop-blur-sm text-white/75 hover:text-accent hover:bg-black/80 text-xs leading-none disabled:opacity-30 disabled:hover:text-white/75"
+                            >
+                              {dir < 0 ? "←" : "→"}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </SortableTile>
+                  );
+                })}
                 <AddTile
                   accept={acceptFor(MAX_IMAGES, MAX_VIDEOS, MAX_AUDIO)}
                   onFiles={handleFiles}
@@ -2804,6 +2939,12 @@ export default function VideoPanel({
                   className="aspect-video min-h-20"
                 />
               </div>
+            )}
+            {(images.filter((i) => i.state === "ready").length > 1 ||
+              videos.filter((i) => i.state === "ready").length > 1) && (
+              <p className="mt-2 text-2xs text-muted">
+                Drag a tile, or use its arrows, to change which one is Image 1, Image 2 and so on. The prompt keeps its numbers, so @Image 1 means whichever tile is first.
+              </p>
             )}
             {videos.length > 0 && (
               <p
@@ -2944,24 +3085,21 @@ export default function VideoPanel({
               />
             </Field>
           ) : (
-            canRetry && (
-              <Field label="Seed" hint="Not supported">
-                <TextInput
-                  value=""
-                  disabled
-                  placeholder="This model picks its own"
-                  className="opacity-50 cursor-not-allowed"
-                />
-              </Field>
-            )
+            <Field label="Seed" hint="Not supported">
+              <TextInput
+                value=""
+                disabled
+                placeholder={retryOn ? "Retries still number each attempt" : "This model picks its own"}
+                className="opacity-50 cursor-not-allowed"
+              />
+            </Field>
           )}
-          {canRetry && (
-            <div role="group" aria-label="Retry on fail">
+          <div role="group" aria-label="Retry on fail">
               <div className="flex items-baseline justify-between gap-3 mb-2">
                 <span className="text-xs font-medium text-ink/80">Retry on fail</span>
                 {retryOn && (
                   <span className="text-2xs text-muted">
-                    {policy.seed ? "next seed each try" : "same request each try"}
+                    {policy.seed ? "next seed each try" : "fresh take each try"}
                   </span>
                 )}
               </div>
@@ -2981,16 +3119,18 @@ export default function VideoPanel({
                   </div>
                 )}
               </div>
-            </div>
-          )}
-          {canRetry && retryOn && (
+          </div>
+          {retryOn && (
             <p className="sm:col-span-2 -mt-2 text-2xs text-muted leading-snug">
-              If the video fails, it is sent again{" "}
-              {policy.seed ? "with seed +1" : "as a fresh take (this model has no seed)"}, until one
+              If the video fails, it is sent again with seed +1, until one
               succeeds{retryMax.trim() ? ` or ${retryMax.trim()} attempts have run` : ""}. Leave
-              Max attempts empty for no limit. Each attempt{policy.seed ? " and its seed" : ""} is listed on
+              Max attempts empty for no limit. Each attempt and its seed is listed on
               the card, with a Stop retrying button. Retries only continue while
               GenForge is open in a tab.
+              {!policy.seed &&
+                (seedReachesModel
+                  ? " This model's API has no seed parameter: the seed is sent, but the model ignores it, so each attempt is a fresh take."
+                  : " This model's API has no seed parameter, so the seed is not sent. It only numbers the attempts, and each one is a fresh take.")}
             </p>
           )}
           {policy.audio && (

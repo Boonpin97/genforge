@@ -65,12 +65,24 @@ You are running as an automated step inside the GenForge app, not in a chat. Fol
 7. Images attached to the message are the listed materials, each preceded by its label. Use them to map materials to subjects; describe only what is visible.
 8. Write the body in the language of the user's request; keep dialogue, lyrics and on-screen text in their original language.`;
 
+export const SAVED_LOOK = "saved look, added by the app";
+
+const KEEP_LOOKS = `Characters marked "${SAVED_LOOK}" in the MATERIALS INVENTORY have a saved appearance description that the app inserts word for word. Wherever you would describe such a character's appearance — above all in the reference line that maps their Image labels to them — write the placeholder the inventory gives for them, {{look:Name}}, with the name exactly as the inventory writes it. Example: "Use Image 2 for Megumi's appearance ({{look:Megumi}})." Write each character's placeholder once. Apart from the placeholder, refer to them only by name and their Image labels: never describe their face, hair, body, clothing or accessories yourself, and write no "Name:" description line for them.`;
+
 export async function rewriteSystemPrompt(
-  id: SkillId
+  id: SkillId,
+  opts: { keepLooks?: boolean } = {}
 ): Promise<{ prompt: string; fromSkill: boolean }> {
   const skill = await loadSkill(id);
-  if (!skill) return { prompt: REWRITE_SYSTEM_PROMPT, fromSkill: false };
-  return { prompt: `${skill}\n\n${ADAPTER}`, fromSkill: true };
+  if (!skill)
+    return {
+      prompt: opts.keepLooks ? `${REWRITE_SYSTEM_PROMPT}\n\n${KEEP_LOOKS}` : REWRITE_SYSTEM_PROMPT,
+      fromSkill: false,
+    };
+  const adapter = opts.keepLooks
+    ? ADAPTER.replace(/^5\. .*$/m, `5. ${KEEP_LOOKS}`)
+    : ADAPTER;
+  return { prompt: `${skill}\n\n${adapter}`, fromSkill: true };
 }
 
 const NOTE_LINE = /^(?:\*\*)?(material note|media note|supplementary note)s?(?:\*\*)?\s*[:：]/i;

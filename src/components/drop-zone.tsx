@@ -144,6 +144,60 @@ function carriesMedia(e: React.DragEvent): boolean {
   return types.includes("Files") || types.includes(ASSET_DND);
 }
 
+export function SortableTile({
+  id,
+  group,
+  onMove,
+  disabled,
+  className = "",
+  children,
+}: {
+  id: string;
+  group: string;
+  onMove: (fromId: string, toId: string) => void;
+  disabled?: boolean;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  const type = `application/x-genforge-order-${group}`;
+  const [over, setOver] = useState(false);
+  const carries = (e: React.DragEvent) =>
+    Array.from(e.dataTransfer.types || []).includes(type);
+  return (
+    <div
+      draggable={!disabled}
+      onDragStart={(e) => {
+        if (disabled) return;
+        e.dataTransfer.setData(type, id);
+        e.dataTransfer.effectAllowed = "move";
+      }}
+      onDragOver={(e) => {
+        if (!carries(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        if (!over) setOver(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+      }}
+      onDrop={(e) => {
+        if (!carries(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setOver(false);
+        const from = e.dataTransfer.getData(type);
+        if (from && from !== id) onMove(from, id);
+      }}
+      onDragEnd={() => setOver(false)}
+      className={`${className} ${over ? "ring-2 ring-accent" : ""} ${
+        disabled ? "" : "cursor-grab active:cursor-grabbing"
+      }`}
+    >
+      {children}
+    </div>
+  );
+}
+
 export function DropArea({
   onFiles,
   onAssetDrop,

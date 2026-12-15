@@ -1,7 +1,7 @@
 import path from "path";
 import { randomUUID } from "crypto";
 import { readJsonArray, withFileLock, writeJsonAtomic } from "./json-file";
-import type { RewriteJob, RewriteSettings } from "./types";
+import type { RewriteJob, RewriteSettings, SavedLook } from "./types";
 
 const DATA_DIR = path.join(process.cwd(), "data", "rewrites");
 const INDEX_FILE = path.join(DATA_DIR, "index.json");
@@ -52,6 +52,8 @@ export async function createRewriteJob(input: {
   sig: string;
   model: string;
   thinking?: boolean;
+  keepLooks?: boolean;
+  looks?: SavedLook[];
   skill?: string;
   settings?: RewriteSettings;
   imageCount?: number;
@@ -68,6 +70,8 @@ export async function createRewriteJob(input: {
       sig: input.sig,
       model: input.model,
       thinking: input.thinking,
+      keepLooks: input.keepLooks,
+      looks: input.looks?.length ? input.looks : undefined,
       skill: input.skill,
       settings: input.settings,
       imageCount: input.imageCount,

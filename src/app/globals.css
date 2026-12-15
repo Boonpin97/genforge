@@ -173,22 +173,28 @@ select option {
 }
 
 .mention-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+  display: inline;
   background: color-mix(in srgb, var(--accent) 10%, transparent);
   border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
   border-radius: 999px;
-  padding: 0 9px 0 3px;
+  padding: 1px 9px 1px 3px;
   margin: 0 1px;
   font-family: var(--font-plex-sans), system-ui, sans-serif;
   font-size: 12px;
   font-weight: 500;
-  line-height: 22px;
+  line-height: 18px;
   color: var(--ink);
   user-select: none;
-  vertical-align: baseline;
   white-space: nowrap;
+}
+.mention-chip > :first-child {
+  margin-right: 5px;
+  vertical-align: middle;
+}
+.mention-chip.mention-chip-selected {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
 }
 .mention-chip img,
 .mention-chip video {
@@ -198,6 +204,7 @@ select option {
   border-radius: 999px;
   background: #000;
   display: inline-block;
+  vertical-align: middle;
 }
 .mention-thumb-empty {
   width: 26px;

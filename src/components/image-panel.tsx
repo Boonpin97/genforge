@@ -5,6 +5,7 @@ import Link from "next/link";
 import DropZone, {
   AddTile,
   DropArea,
+  SortableTile,
   blobToDataUrl,
   fileToDataUrl,
   formatBytes,
@@ -435,10 +436,11 @@ export default function ImagePanel({
       }
       count++;
       const id = nextId();
-      setItems((list) => [
-        ...list,
-        { id, name: `Image ${count}`, size: file.size, state: "loading" },
-      ]);
+      setItems((list) => {
+        const item: ImageItem = { id, name: file.name, size: file.size, state: "loading" };
+        const at = list.findIndex((i) => i.characterId);
+        return at < 0 ? [...list, item] : [...list.slice(0, at), item, ...list.slice(at)];
+      });
       try {
         const dataUrl = await fileToDataUrl(file);
         updateItem(id, { dataUrl, state: "ready" });
@@ -446,6 +448,18 @@ export default function ImagePanel({
         updateItem(id, { state: "error", error: "Could not read image" });
       }
     }
+  }
+
+  function moveItem(fromId: string, toId: string) {
+    const list = itemsRef.current;
+    const from = list.findIndex((i) => i.id === fromId);
+    const to = list.findIndex((i) => i.id === toId);
+    if (from < 0 || to < 0 || from === to) return;
+    const next = [...list];
+    const [it] = next.splice(from, 1);
+    next.splice(to, 0, it);
+    itemsRef.current = next;
+    setItems(next);
   }
 
   function imageMentions(): MediaMention[] {
@@ -576,7 +590,7 @@ export default function ImagePanel({
         for (let i = 0; i < n; i++)
           working.push({
             id: nextId(),
-            name: `Image ${working.length + 1}`,
+            name: `${c.name} ${i + 1}`,
             size: 0,
             dataUrl: refs[i],
             state: "ready",
@@ -746,8 +760,12 @@ export default function ImagePanel({
         {items.length > 0 && (
           <div className="mt-4 grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-3">
             {items.map((item, idx) => (
-              <div
+              <SortableTile
                 key={item.id}
+                id={item.id}
+                group="image-refs"
+                onMove={moveItem}
+                disabled={item.state !== "ready"}
                 className="relative border border-line rounded-md overflow-hidden bg-panel2 group"
               >
                 <div className="aspect-square bg-black/40 flex items-center justify-center overflow-hidden">
@@ -756,6 +774,7 @@ export default function ImagePanel({
                     <img
                       src={item.dataUrl}
                       alt={item.name}
+                      draggable={false}
                       className="w-full h-full object-cover"
                     />
                   ) : (
@@ -784,7 +803,31 @@ export default function ImagePanel({
                 >
                   ✕
                 </button>
-              </div>
+                {items.length > 1 && (
+                  <div className="absolute top-1.5 left-1.5 flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                    {([-1, 1] as const).map((dir) => {
+                      const target = items[idx + dir];
+                      return (
+                        <button
+                          key={dir}
+                          type="button"
+                          disabled={!target}
+                          onClick={() => target && moveItem(item.id, target.id)}
+                          title={target ? `Make this Image ${idx + dir + 1}` : undefined}
+                          aria-label={
+                            dir < 0
+                              ? `Move ${item.name} earlier`
+                              : `Move ${item.name} later`
+                          }
+                          className="w-7 h-7 rounded-md bg-black/65 backdrop-blur-sm text-white/75 hover:text-accent hover:bg-black/80 text-xs leading-none disabled:opacity-30 disabled:hover:text-white/75"
+                        >
+                          {dir < 0 ? "←" : "→"}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </SortableTile>
             ))}
             <AddTile
               accept="image/*"
@@ -793,6 +836,11 @@ export default function ImagePanel({
               className="aspect-square min-h-20"
             />
           </div>
+        )}
+        {items.length > 1 && (
+          <p className="mt-2 text-2xs text-muted">
+            Drag a tile, or use its arrows, to change which one is Image 1, Image 2 and so on. The prompt keeps its numbers, so @Image 1 means whichever tile is first.
+          </p>
         )}
       </Panel>
       </DropArea>

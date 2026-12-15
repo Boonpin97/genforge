@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ApiErrorLike, errorStatus } from "@/lib/errors";
-import { buildRewriteUserPrompt } from "@/lib/rewrite";
+import { buildRewriteUserPrompt, fillLooks } from "@/lib/rewrite";
 import { chat, type ChatContent } from "@/lib/chat";
 import {
   rewriteSystemPrompt,
@@ -16,7 +16,7 @@ import {
   patchRewriteJob,
 } from "@/lib/rewrite-jobs";
 import { recordDirectorRun } from "@/lib/analytics";
-import type { RewriteJob, RewriteSettings } from "@/lib/types";
+import type { RewriteJob, RewriteSettings, SavedLook } from "@/lib/types";
 
 export const maxDuration = 120;
 
@@ -25,6 +25,8 @@ type Body = {
   inventory?: unknown;
   sig?: unknown;
   thinking?: unknown;
+  keepLooks?: unknown;
+  looks?: unknown;
   projectId?: string | null;
   model?: unknown;
   editing?: unknown;
@@ -53,6 +55,19 @@ function readSettings(raw: unknown): RewriteSettings | undefined {
     if (typeof v === "string" && v.trim()) out[k] = v.trim().slice(0, 120);
   }
   return Object.keys(out).length ? out : undefined;
+}
+
+function readLooks(raw: unknown): SavedLook[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SavedLook[] = [];
+  for (const x of raw) {
+    if (!x || typeof x !== "object") continue;
+    const { name, description } = x as Record<string, unknown>;
+    if (typeof name === "string" && name.trim() && typeof description === "string" && description.trim())
+      out.push({ name: name.trim().slice(0, 120), description: description.trim().slice(0, 4000) });
+    if (out.length >= 20) break;
+  }
+  return out;
 }
 
 function readImages(raw: unknown): RewriteImage[] {
@@ -85,7 +100,7 @@ async function runRewrite(job: RewriteJob, images: RewriteImage[]): Promise<void
       return;
     }
     const skill: SkillId = job.skill === "happywan" ? "happywan" : "wan3";
-    const system = await rewriteSystemPrompt(skill);
+    const system = await rewriteSystemPrompt(skill, { keepLooks: job.keepLooks });
     const text = buildRewriteUserPrompt(job.prompt, job.inventory, job.settings);
     const seen = entry.policy.vision ? images : [];
     const content: ChatContent = seen.length
@@ -115,7 +130,9 @@ async function runRewrite(job: RewriteJob, images: RewriteImage[]): Promise<void
       return;
     }
 
-    const { body: rewrote, notes } = splitNotes(res.text || "");
+    const split = splitNotes(res.text || "");
+    const notes = split.notes;
+    const rewrote = job.keepLooks ? fillLooks(split.body, job.looks ?? []) : split.body;
     if (!rewrote) {
       await patchRewriteJob(job.id, {
         status: "failed",
@@ -203,6 +220,8 @@ export async function POST(req: NextRequest) {
     sig: typeof body.sig === "string" ? body.sig : "",
     model,
     thinking: body.thinking === true,
+    keepLooks: body.keepLooks === true,
+    looks: body.keepLooks === true ? readLooks(body.looks) : [],
     skill:
       body.editing === true
         ? "happywan"

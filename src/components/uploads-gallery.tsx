@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AddTile, ASSET_DND, formatBytes } from "./drop-zone";
-import { RelocateSelect } from "./ui";
+import { Btn, RelocateSelect } from "./ui";
+import ImageViewer from "./image-viewer";
 import { timecode } from "./task-card";
 import type { UploadRecord } from "@/lib/types";
 
@@ -26,6 +27,10 @@ export default function UploadsGallery({
   const [notice, setNotice] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const images = items.filter((u) => u.kind === "image");
+  const openIndex = openId ? images.findIndex((u) => u.id === openId) : -1;
+  const closeViewer = useCallback(() => setOpenId(null), []);
 
   const refresh = useCallback(async () => {
     try {
@@ -124,6 +129,7 @@ export default function UploadsGallery({
   }
 
   async function remove(u: UploadRecord) {
+    if (openId === u.id) setOpenId(null);
     setItems((list) => list.filter((x) => x.id !== u.id));
     try {
       await fetch(`/api/uploads/${u.id}`, { method: "DELETE" });
@@ -167,19 +173,27 @@ export default function UploadsGallery({
             }
             title={
               u.kind === "image"
-                ? "Drag into a reference drop zone to reuse"
+                ? "Click to open · drag into a reference drop zone to reuse"
                 : undefined
             }
             className="relative border border-line bg-panel rounded-md overflow-hidden group hover:border-accent/60 transition-colors"
           >
             <div className="aspect-video bg-black/50 flex items-center justify-center overflow-hidden">
               {u.kind === "image" ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={`/api/uploads/${u.id}/file`}
-                  alt={u.name}
-                  className="w-full h-full object-cover"
-                />
+                <button
+                  type="button"
+                  onClick={() => setOpenId(u.id)}
+                  aria-label={`Open ${u.name}`}
+                  className="w-full h-full cursor-zoom-in"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={`/api/uploads/${u.id}/file`}
+                    alt={u.name}
+                    draggable={false}
+                    className="w-full h-full object-cover"
+                  />
+                </button>
               ) : (
                 <div className="w-full px-2">
                   <span className="block text-2xl leading-none text-accent mb-2 text-center">
@@ -249,6 +263,39 @@ export default function UploadsGallery({
         <p className="text-2xs font-mono text-muted">
           nothing uploaded yet — click + or drop images / audio here
         </p>
+      )}
+      {openIndex >= 0 && (
+        <ImageViewer
+          index={openIndex}
+          onIndex={(i) => setOpenId(images[i].id)}
+          onClose={closeViewer}
+          images={images.map((u) => ({
+            key: u.id,
+            src: `/api/uploads/${u.id}/file`,
+            title: u.name,
+            download: u.name,
+            meta: (
+              <>
+                <span className="font-mono">{formatBytes(u.size)}</span>
+                {", uploaded "}
+                {new Date(u.createdAt).toLocaleString()}
+                {u.frameTime !== undefined && (
+                  <>
+                    {", frame at "}
+                    <span className="font-mono text-ink/80">
+                      {timecode(u.frameTime)}
+                    </span>
+                  </>
+                )}
+              </>
+            ),
+            actions: (
+              <Btn variant="danger" size="sm" onClick={() => void remove(u)}>
+                Delete
+              </Btn>
+            ),
+          }))}
+        />
       )}
     </div>
   );

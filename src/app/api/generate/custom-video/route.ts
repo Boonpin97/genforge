@@ -2,8 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ApiErrorLike, errorStatus } from "@/lib/errors";
 import { requireModel } from "@/lib/config";
 import { checkVideo } from "@/lib/policy-check";
-import { callCustom } from "@/lib/custom-api";
-import { encodeCustomTask } from "@/lib/custom-task";
+import { retryRequest, sendVideo, timeSeed } from "@/lib/video-retry";
 import type { MediaPayload } from "@/lib/types";
 
 export const maxDuration = 300;
@@ -19,6 +18,7 @@ type Body = {
   resolution?: string;
   audio?: boolean;
   seed?: number;
+  retry?: { id?: string; max?: number | null };
 };
 
 const isImageUrl = (u: unknown): u is string =>
@@ -54,7 +54,8 @@ export async function POST(req: NextRequest) {
       media,
       refVideoSec: 0,
     });
-    const sub = await callCustom(entry, {
+    const seed = typeof body.seed === "number" ? body.seed : body.retry ? timeSeed() : undefined;
+    const vars: Record<string, unknown> = {
       prompt,
       images: urls.length ? urls : undefined,
       image: urls[0] ?? first,
@@ -64,18 +65,25 @@ export async function POST(req: NextRequest) {
       ratio: body.ratio,
       resolution: body.resolution,
       audio: typeof body.audio === "boolean" && entry.policy.audio ? body.audio : undefined,
-      seed: typeof body.seed === "number" ? body.seed : undefined,
+      seed,
+    };
+    const request = { service: "custom" as const, path: entry.id, json: vars };
+    const sent = await sendVideo(request);
+    if (!sent.ok) return NextResponse.json(sent.error, { status: sent.status });
+    const retry = await retryRequest(
+      body.retry,
+      seed,
+      request,
+      sent.taskId,
+      !entry.policy.seed
+    );
+    return NextResponse.json({
+      taskId: sent.taskId,
+      status: "PENDING",
+      requestId: null,
+      provider: "custom",
+      retry,
     });
-    if (!sub.ok) return NextResponse.json(sub.error, { status: sub.status });
-    let taskId: string;
-    if ("pollUrl" in sub && sub.pollUrl) taskId = encodeCustomTask({ poll: sub.pollUrl });
-    else if (sub.result && /^https?:/i.test(sub.result)) taskId = encodeCustomTask({ result: sub.result });
-    else
-      throw new ApiErrorLike(
-        "EmptyResult",
-        "The API returned the video inline (base64). Use async mode or an API that returns a URL."
-      );
-    return NextResponse.json({ taskId, status: "PENDING", requestId: null, provider: "custom", retry: null });
   } catch (err) {
     if (err instanceof ApiErrorLike) return NextResponse.json(err.toApiError(), { status: errorStatus(err) });
     return NextResponse.json(

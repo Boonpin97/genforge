@@ -18,6 +18,7 @@ import {
   TextArea,
   TextInput,
 } from "./ui";
+import ImageViewer, { type ViewerImage } from "./image-viewer";
 import type { Character } from "@/lib/types";
 import {
   activeLook,
@@ -44,6 +45,57 @@ export default function CharactersPanel({
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [imageFiles, setImageFiles] = useState<PendingImage[]>([]);
+  const [viewer, setViewer] = useState<{ images: ViewerImage[]; index: number } | null>(
+    null
+  );
+  const closeViewer = useCallback(() => setViewer(null), []);
+  const viewerIndex = useCallback(
+    (index: number) => setViewer((v) => (v ? { ...v, index } : v)),
+    []
+  );
+
+  function editorImages(): ViewerImage[] {
+    const saved: ViewerImage[] = editingId
+      ? existingImages.map((idx, pos) => ({
+          key: `ex-${idx}`,
+          src: charLookImgUrl(
+            editingChar ?? { id: editingId, createdAt: 0 },
+            editingLookId ?? "main",
+            idx
+          ),
+          title: `${name.trim() || "Character"}, image ${pos + 1}`,
+          meta: "Saved image",
+          download: "",
+        }))
+      : [];
+    const base = saved.length;
+    return [
+      ...saved,
+      ...imageFiles.map((p, i) => ({
+        key: p.url,
+        src: p.url,
+        title: p.file.name,
+        meta: (
+          <>
+            {`Image ${base + i + 1}, not saved yet, `}
+            <span className="font-mono">{formatBytes(p.file.size)}</span>
+          </>
+        ),
+      })),
+    ];
+  }
+
+  function savedImages(c: Character): ViewerImage[] {
+    const look = activeLook(c);
+    const many = characterLooks(c).length > 1;
+    return Array.from({ length: c.imageCount }, (_, k) => ({
+      key: `${c.id}-${k}`,
+      src: charImgUrl(c, k),
+      title: `${c.name}, image ${k + 1}`,
+      meta: many ? `Look: ${look.name}` : undefined,
+      download: "",
+    }));
+  }
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [descBusy, setDescBusy] = useState(false);
@@ -655,16 +707,23 @@ export default function CharactersPanel({
                     className="relative border border-line rounded-md overflow-hidden bg-panel2 group"
                   >
                     <div className="aspect-square bg-black/40 overflow-hidden">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={charLookImgUrl(
-                          editingChar ?? { id: editingId, createdAt: 0 },
-                          editingLookId ?? "main",
-                          idx
-                        )}
-                        alt={`image ${idx + 1}`}
-                        className="w-full h-full object-cover"
-                      />
+                      <button
+                        type="button"
+                        onClick={() => setViewer({ images: editorImages(), index: pos })}
+                        aria-label={`Open image ${pos + 1}`}
+                        className="w-full h-full cursor-zoom-in"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={charLookImgUrl(
+                            editingChar ?? { id: editingId, createdAt: 0 },
+                            editingLookId ?? "main",
+                            idx
+                          )}
+                          alt={`image ${idx + 1}`}
+                          className="w-full h-full object-cover"
+                        />
+                      </button>
                     </div>
                     <p className="px-1.5 py-1 text-2xs text-muted truncate">
                       {pos + 1}. saved
@@ -685,12 +744,24 @@ export default function CharactersPanel({
                   className="relative border border-line rounded-md overflow-hidden bg-panel2 group"
                 >
                   <div className="aspect-square bg-black/40 overflow-hidden">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={p.url}
-                      alt={p.file.name}
-                      className="w-full h-full object-cover"
-                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setViewer({
+                          images: editorImages(),
+                          index: (editingId ? existingImages.length : 0) + i,
+                        })
+                      }
+                      aria-label={`Open ${p.file.name}`}
+                      className="w-full h-full cursor-zoom-in"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={p.url}
+                        alt={p.file.name}
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
                   </div>
                   <p className="px-1.5 py-1 text-2xs text-muted truncate" title={p.file.name}>
                     {editingId ? existingImages.length + i + 1 : i + 1}.{" "}
@@ -765,14 +836,26 @@ export default function CharactersPanel({
                   editingId === c.id ? "border-accent/60" : "border-line"
                 }`}
               >
-                <div className="w-16 h-16 shrink-0 rounded-md border border-line overflow-hidden bg-black/40">
+                <button
+                  type="button"
+                  onClick={() =>
+                    c.imageCount > 0 && setViewer({ images: savedImages(c), index: 0 })
+                  }
+                  aria-label={`Open ${c.name}'s images`}
+                  title={
+                    c.imageCount > 1
+                      ? `Open ${c.name}'s ${c.imageCount} images`
+                      : `Open ${c.name}'s image`
+                  }
+                  className="w-16 h-16 shrink-0 rounded-md border border-line hover:border-accent/60 overflow-hidden bg-black/40 cursor-zoom-in transition-colors"
+                >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={charImgUrl(c, 0)}
                     alt={c.name}
                     className="w-full h-full object-cover"
                   />
-                </div>
+                </button>
                 <div className="min-w-0 flex-1 flex flex-col">
                   <div className="flex items-center gap-2">
                     <p className="font-semibold text-sm text-ink truncate">
@@ -876,6 +959,14 @@ export default function CharactersPanel({
           </div>
         )}
       </Panel>
+      {viewer && (
+        <ImageViewer
+          images={viewer.images}
+          index={viewer.index}
+          onIndex={viewerIndex}
+          onClose={closeViewer}
+        />
+      )}
     </div>
   );
 }
