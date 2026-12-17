@@ -196,6 +196,7 @@ export type Project = {
   id: string;
   name: string;
   description?: string;
+  hidden?: boolean;
   createdAt: number;
   updatedAt: number;
 };

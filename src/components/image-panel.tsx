@@ -45,6 +45,18 @@ export type ImageItem = {
 
 export type ImageSubmitPayload = ImageSettings;
 
+type ImageForm = {
+  prompt: string;
+  negativePrompt: string;
+  model: string;
+  size: string;
+  n: number;
+  promptExtend: boolean;
+  watermark: boolean;
+  seed: string;
+  items: ImageItem[];
+};
+
 const FALLBACK_POLICY = (
   DEFAULT_MODELS.find((m) => m.kind === "image") as { policy: ImagePolicy }
 ).policy;
@@ -283,11 +295,42 @@ export default function ImagePanel({
     window.setTimeout(() => setPromptSaved(null), 2500);
   }
 
+  const formNow = useRef<ImageForm | null>(null);
+  useEffect(() => {
+    formNow.current = {
+      prompt,
+      negativePrompt,
+      model: modelChoice,
+      size,
+      n,
+      promptExtend,
+      watermark,
+      seed,
+      items,
+    };
+  });
+  const [undoReuse, setUndoReuse] = useState<ImageForm | null>(null);
+
+  function restoreForm(f: ImageForm) {
+    setPrompt(f.prompt);
+    setNegativePrompt(f.negativePrompt);
+    setModel(f.model);
+    setSize(f.size);
+    setN(f.n);
+    setPromptExtend(f.promptExtend);
+    setWatermark(f.watermark);
+    setSeed(f.seed);
+    setItems(f.items);
+    setUndoReuse(null);
+    setNotice(null);
+  }
+
   const reuseRef = useRef(0);
   useEffect(() => {
     if (!reuse || reuse.nonce === reuseRef.current) return;
     reuseRef.current = reuse.nonce;
     const s = reuse.settings;
+    setUndoReuse(formNow.current);
     setPrompt(s.prompt);
     setNegativePrompt(s.negativePrompt || "");
     setModel(s.model);
@@ -320,6 +363,7 @@ export default function ImagePanel({
       await Promise.resolve();
       const d = readDraft<ImageDraft>(draftId);
       if (cancelled) return;
+      setUndoReuse(null);
       if (!d) {
         draftReady.current = draftId;
         return;
@@ -501,6 +545,7 @@ export default function ImagePanel({
 
   async function handleSubmit() {
     setNotice(null);
+    setUndoReuse(null);
     if (!entry) {
       setNotice("No image model is ready — enable one on the Models page");
       return;
@@ -689,6 +734,22 @@ export default function ImagePanel({
 
   return (
     <div className="flex flex-col gap-4">
+      {undoReuse && (
+        <div
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line bg-panel2 px-3 py-1.5"
+          aria-live="polite"
+        >
+          <p className="flex-1 text-xs text-muted">
+            Reuse settings replaced your prompt, settings and reference images.
+          </p>
+          <Btn variant="ghost" size="sm" onClick={() => restoreForm(undoReuse)}>
+            Undo
+          </Btn>
+          <Btn variant="ghost" size="sm" onClick={() => setUndoReuse(null)}>
+            Dismiss
+          </Btn>
+        </div>
+      )}
       <Panel title="Prompt" step="01">
         <MentionTextArea
           rows={5}

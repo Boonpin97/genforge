@@ -73,11 +73,11 @@ async function seed(): Promise<void> {
   ]);
 }
 
-export async function listProjects(): Promise<
+export async function listProjects(includeHidden = false): Promise<
   (Project & { counts: ProjectCounts; unassigned?: undefined })[]
 > {
   await ensureSeed();
-  const list = await readIndex();
+  const list = (await readIndex()).filter((p) => includeHidden || !p.hidden);
   const [assets, scripts, chars, uploads, prompts] = await Promise.all([
     listAssets(),
     listDirectorScripts(undefined, 100000),
@@ -145,13 +145,17 @@ export async function createProject(input: {
 
 export async function updateProject(
   id: string,
-  input: { name?: string; description?: string }
+  input: { name?: string; description?: string; hidden?: boolean }
 ): Promise<Project | null> {
   if (!ID_RE.test(id)) return null;
   return locked(async () => {
     const list = await readIndex();
     const pos = list.findIndex((p) => p.id === id);
     if (pos === -1) return null;
+    if (input.hidden !== undefined) {
+      if (input.hidden) list[pos].hidden = true;
+      else delete list[pos].hidden;
+    }
     if (input.name !== undefined) {
       const name = input.name.trim().slice(0, 80);
       if (!name) throw new Error("Project name is required.");
@@ -159,7 +163,8 @@ export async function updateProject(
     }
     if (input.description !== undefined)
       list[pos].description = input.description.trim().slice(0, 300) || undefined;
-    list[pos].updatedAt = Date.now();
+    if (input.name !== undefined || input.description !== undefined)
+      list[pos].updatedAt = Date.now();
     await writeIndex(list);
     return list[pos];
   });

@@ -1,14 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createProject, listProjects, unassignedCounts } from "@/lib/projects";
+import { requestUnlocked } from "@/lib/project-lock";
 
 export const runtime = "nodejs";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const unlocked = await requestUnlocked(req);
   const [projects, unassigned] = await Promise.all([
-    listProjects(),
+    listProjects(unlocked),
     unassignedCounts(),
   ]);
-  return NextResponse.json({ projects, unassigned });
+  return NextResponse.json({ projects, unassigned, unlocked });
 }
 
 export async function POST(req: NextRequest) {

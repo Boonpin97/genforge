@@ -1,5 +1,6 @@
 "use client";
 
+import { unlockHeaders } from "@/lib/unlock-client";
 import { useCallback, useEffect, useState } from "react";
 import { AddTile, ASSET_DND, formatBytes } from "./drop-zone";
 import { Btn, RelocateSelect } from "./ui";
@@ -64,7 +65,7 @@ export default function UploadsGallery({
   }, [projectQs, reloadNonce]);
 
   useEffect(() => {
-    fetch("/api/projects")
+    fetch("/api/projects", { headers: unlockHeaders() })
       .then((r) => r.json())
       .then((d) => {
         if (Array.isArray(d.projects))

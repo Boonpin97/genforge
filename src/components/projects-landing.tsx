@@ -1,9 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { Project, ProjectCounts } from "@/lib/types";
+import { LockForm, useUnlockToken, type LockMode } from "./hidden-lock";
+import { Btn, IconBtn } from "./ui";
+import { getUnlockToken, setUnlockToken, unlockHeaders } from "@/lib/unlock-client";
 
 type ProjectWithCounts = Project & { counts: ProjectCounts };
 
@@ -19,6 +22,22 @@ function FolderIcon({ className }: { className?: string }) {
     >
       <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
       <path d="M3 10h18" opacity="0.5" />
+    </svg>
+  );
+}
+
+function LockIcon({ className, open }: { className?: string; open?: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      className={className}
+      aria-hidden
+    >
+      <rect x="5" y="11" width="14" height="9" rx="2" />
+      <path d={open ? "M8 11V8a4 4 0 0 1 7.5-2" : "M8 11V8a4 4 0 0 1 8 0v3"} />
     </svg>
   );
 }
@@ -52,12 +71,29 @@ export default function ProjectsLanding() {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [busy, setBusy] = useState(false);
+  const token = useUnlockToken();
+  const [lockMode, setLockMode] = useState<LockMode | null>(null);
+  const [hasPassword, setHasPassword] = useState<boolean | null>(null);
+  const [pendingHide, setPendingHide] = useState<string | null>(null);
+  const [lockNotice, setLockNotice] = useState<string | null>(null);
 
+  useEffect(() => {
+    fetch("/api/lock", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => setHasPassword(Boolean(d?.hasPassword)))
+      .catch(() => {});
+  }, []);
+
+  const loadSeq = useRef(0);
   const load = useCallback(() => {
-    fetch("/api/projects")
+    const seq = ++loadSeq.current;
+    const sent = getUnlockToken();
+    fetch("/api/projects", { cache: "no-store", headers: unlockHeaders() })
       .then((r) => r.json())
       .then((d) => {
+        if (seq !== loadSeq.current) return;
         setProjects(Array.isArray(d.projects) ? d.projects : []);
+        if (sent && d.unlocked === false && getUnlockToken() === sent) setUnlockToken(null);
         setUnassigned(d.unassigned || null);
         setLoaded(true);
       })
@@ -68,7 +104,8 @@ export default function ProjectsLanding() {
 
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, token]);
+
 
   async function create() {
     const name = newName.trim();
@@ -102,7 +139,7 @@ export default function ProjectsLanding() {
     try {
       const res = await fetch(`/api/projects/${id}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...unlockHeaders() },
         body: JSON.stringify({ name }),
       });
       if (!res.ok) {
@@ -117,6 +154,52 @@ export default function ProjectsLanding() {
     }
   }
 
+  async function setHidden(
+    p: ProjectWithCounts,
+    hidden: boolean,
+    passwordSet = hasPassword
+  ) {
+    if (busy) return;
+    if (hidden && !passwordSet) {
+      setPendingHide(p.id);
+      setLockMode("set");
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/projects/${p.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", ...unlockHeaders() },
+        body: JSON.stringify({ hidden }),
+      });
+      const d = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(d?.message || `HTTP ${res.status}`);
+        return;
+      }
+      setLockNotice(
+        hidden
+          ? getUnlockToken()
+            ? `${p.name} is hidden. It leaves this list when you hide hidden projects again or reload.`
+            : `${p.name} is hidden. Use the lock at the top to show it again.`
+          : `${p.name} is no longer hidden.`
+      );
+      load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function lockDone() {
+    setLockMode(null);
+    setHasPassword(true);
+    setLockNotice(null);
+    const id = pendingHide;
+    setPendingHide(null);
+    const p = id ? projects.find((x) => x.id === id) : null;
+    if (p) await setHidden(p, true, true);
+  }
+
   async function remove(p: ProjectWithCounts) {
     if (
       !window.confirm(
@@ -128,7 +211,10 @@ export default function ProjectsLanding() {
       return;
     setBusy(true);
     try {
-      const res = await fetch(`/api/projects/${p.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/projects/${p.id}`, {
+        method: "DELETE",
+        headers: unlockHeaders(),
+      });
       if (!res.ok) setError(`HTTP ${res.status}`);
       else load();
     } finally {
@@ -146,11 +232,27 @@ export default function ProjectsLanding() {
   return (
     <div className="min-h-screen flex flex-col">
       <header className="border-b border-line bg-panel/70 backdrop-blur sticky top-0 z-20">
-        <div className="px-4 sm:px-6 py-3 flex items-baseline gap-2.5">
+        <div className="px-4 sm:px-6 py-3 flex items-center gap-2.5">
           <span className="font-semibold text-xl tracking-[0.08em] text-ink">
             GENFORGE
           </span>
           <span className="text-sm text-muted">Pick a project to open the studio</span>
+          <IconBtn
+            title={token ? "Hide hidden projects again" : "Show hidden projects"}
+            active={Boolean(lockMode) && !token}
+            onClick={() => {
+              if (token) {
+                setUnlockToken(null);
+                setLockMode(null);
+                setLockNotice(null);
+                return;
+              }
+              setPendingHide(null);
+              setLockMode(lockMode ? null : hasPassword === false ? "set" : "unlock");
+            }}
+          >
+            <LockIcon className="w-4 h-4" open={Boolean(token)} />
+          </IconBtn>
           <Link
             href="/models"
             className="ml-auto text-sm text-muted hover:text-accent transition-colors"
@@ -166,6 +268,54 @@ export default function ProjectsLanding() {
             {error}
           </p>
         )}
+        <div className="mb-4 flex flex-col gap-3">
+          {token && (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+                <span className="mr-auto text-sm text-muted">
+                  Hidden projects are showing.
+                </span>
+                <Btn
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setLockMode(lockMode === "change" ? null : "change")}
+                >
+                  Change password
+                </Btn>
+                <Btn
+                  size="sm"
+                  variant="subtle"
+                  onClick={() => {
+                    setUnlockToken(null);
+                    setLockMode(null);
+                    setLockNotice(null);
+                  }}
+                >
+                  Hide them again
+                </Btn>
+            </div>
+          )}
+          {lockMode && (
+            <div className="w-full max-w-sm border border-line bg-panel rounded-lg p-4">
+              <LockForm
+                key={lockMode}
+                mode={lockMode}
+                note={
+                  lockMode === "set"
+                    ? pendingHide
+                      ? "Set a password first. You will need it to show hidden projects again."
+                      : "No password is set yet. Set one to hide projects."
+                    : undefined
+                }
+                onDone={() => void lockDone()}
+                onCancel={() => {
+                  setLockMode(null);
+                  setPendingHide(null);
+                }}
+              />
+            </div>
+          )}
+          {lockNotice && <p className="text-sm text-muted">{lockNotice}</p>}
+        </div>
         {!loaded && !error && (
           <p className="text-sm text-muted py-10 text-center">
             loading projects…
@@ -204,8 +354,13 @@ export default function ProjectsLanding() {
                         className="w-full bg-panel2 border border-accent/60 rounded-md px-2 py-1 text-sm text-ink outline-none"
                       />
                     ) : (
-                      <h2 className="font-semibold text-base text-ink truncate">
-                        {p.name}
+                      <h2 className="flex items-center gap-2 font-semibold text-base text-ink min-w-0">
+                        <span className="truncate">{p.name}</span>
+                        {p.hidden && (
+                          <span className="shrink-0 rounded-full bg-panel2 border border-line px-2 text-2xs font-normal text-muted">
+                            Hidden
+                          </span>
+                        )}
                       </h2>
                     )}
                     <p className="text-2xs text-muted mt-1 truncate">
@@ -217,6 +372,18 @@ export default function ProjectsLanding() {
                   </div>
                 </div>
                 <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+                  <button
+                    type="button"
+                    aria-label={p.hidden ? "Unhide project" : "Hide project"}
+                    title={p.hidden ? "Unhide" : "Hide (needs the password to show again)"}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void setHidden(p, !p.hidden);
+                    }}
+                    className="w-6 h-6 rounded-md bg-black/70 text-muted hover:text-ink text-xs flex items-center justify-center"
+                  >
+                    <LockIcon className="w-3.5 h-3.5" open={p.hidden} />
+                  </button>
                   <button
                     type="button"
                     aria-label="Rename project"

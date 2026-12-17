@@ -251,6 +251,33 @@ type VideoDraft = {
   lastFrame: DraftItem | null;
 };
 
+type VideoForm = {
+  prompt: string;
+  rewrote: string;
+  rewriteNotes: string;
+  rewriteSig: string;
+  keepAudio: boolean;
+  promptTab: "prompt" | "rewritten";
+  model: string;
+  resolution: string;
+  ratio: string;
+  duration: number;
+  smartDuration: boolean;
+  audio: boolean;
+  watermark: boolean;
+  seed: string;
+  retryOn: boolean;
+  retryMax: string;
+  pinnedChars: string[];
+  suppressedChars: string[];
+  excludedChars: Record<string, Exclusion>;
+  genMode: GenMode;
+  sourceVideo: MediaItem | null;
+  firstFrame: MediaItem | null;
+  lastFrame: MediaItem | null;
+  items: MediaItem[];
+};
+
 async function toDraftItem(it: MediaItem | null): Promise<DraftItem | null> {
   if (!it || it.state !== "ready" || !it.url) return null;
   const { url, previewUrl } = it;
@@ -850,11 +877,72 @@ export default function VideoPanel({
     window.setTimeout(() => setPromptSaved(null), 2500);
   }
 
+  const formNow = useRef<VideoForm | null>(null);
+  useEffect(() => {
+    formNow.current = {
+      prompt,
+      rewrote,
+      rewriteNotes,
+      rewriteSig,
+      keepAudio,
+      promptTab,
+      model: modelChoice,
+      resolution,
+      ratio,
+      duration,
+      smartDuration,
+      audio,
+      watermark,
+      seed,
+      retryOn,
+      retryMax,
+      pinnedChars,
+      suppressedChars,
+      excludedChars,
+      genMode,
+      sourceVideo,
+      firstFrame,
+      lastFrame,
+      items,
+    };
+  });
+  const [undoReuse, setUndoReuse] = useState<VideoForm | null>(null);
+
+  function restoreForm(f: VideoForm) {
+    setPrompt(f.prompt);
+    setRewrote(f.rewrote);
+    setRewriteNotes(f.rewriteNotes);
+    setRewriteSig(f.rewriteSig);
+    setKeepAudio(f.keepAudio);
+    setPromptTab(f.promptTab);
+    setModel(f.model);
+    setResolution(f.resolution);
+    setRatio(f.ratio);
+    setDuration(f.duration);
+    setSmartDuration(f.smartDuration);
+    setAudio(f.audio);
+    setWatermark(f.watermark);
+    setSeed(f.seed);
+    setRetryOn(f.retryOn);
+    setRetryMax(f.retryMax);
+    setPinnedChars(f.pinnedChars);
+    setSuppressedChars(f.suppressedChars);
+    setExcludedChars(f.excludedChars);
+    setGenMode(f.genMode);
+    setSourceVideo(f.sourceVideo);
+    setFirstFrame(f.firstFrame);
+    setLastFrame(f.lastFrame);
+    setItems(f.items);
+    setUndoReuse(null);
+    setNotices([]);
+  }
+
   const reuseRef = useRef(0);
   useEffect(() => {
     if (!reuse || reuse.nonce === reuseRef.current) return;
     reuseRef.current = reuse.nonce;
     const s = reuse.settings;
+    setUndoReuse(formNow.current);
     setPrompt(s.prompt);
     setRewrote(s.rewrotePrompt || "");
     setRewriteNotes("");
@@ -962,6 +1050,7 @@ export default function VideoPanel({
       await Promise.resolve();
       const d = readDraft<VideoDraft>(draftId);
       if (cancelled) return;
+      setUndoReuse(null);
       if (!d) {
         draftReady.current = draftId;
         return;
@@ -2146,6 +2235,7 @@ export default function VideoPanel({
       return;
     }
     setWarnedText(null);
+    setUndoReuse(null);
     if (!entry) {
       notify("No video model is ready — enable one on the Models page");
       return;
@@ -2411,6 +2501,22 @@ export default function VideoPanel({
 
   return (
     <div className="flex flex-col gap-4">
+      {undoReuse && (
+        <div
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line bg-panel2 px-3 py-1.5"
+          aria-live="polite"
+        >
+          <p className="flex-1 text-xs text-muted">
+            Reuse settings replaced your prompt, settings and references.
+          </p>
+          <Btn variant="ghost" size="sm" onClick={() => restoreForm(undoReuse)}>
+            Undo
+          </Btn>
+          <Btn variant="ghost" size="sm" onClick={() => setUndoReuse(null)}>
+            Dismiss
+          </Btn>
+        </div>
+      )}
       <Panel title="Prompt" step="01">
         <div className="flex items-center gap-2 mb-2.5">
           <div className="flex-1 min-w-0">

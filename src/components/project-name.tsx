@@ -1,5 +1,6 @@
 "use client";
 
+import { unlockHeaders } from "@/lib/unlock-client";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ProjectCounts } from "@/lib/types";
@@ -68,7 +69,7 @@ export default function ProjectName({
     try {
       const res = await fetch(`/api/projects/${projectId}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...unlockHeaders() },
         body: JSON.stringify({ name: next }),
       });
       const data = await res.json().catch(() => null);
@@ -90,7 +91,7 @@ export default function ProjectName({
     setDeleteError(null);
     setCounts(null);
     setConfirming(true);
-    fetch("/api/projects", { cache: "no-store" })
+    fetch("/api/projects", { cache: "no-store", headers: unlockHeaders() })
       .then((r) => r.json())
       .then((d) => {
         const p = Array.isArray(d.projects)
@@ -108,6 +109,7 @@ export default function ProjectName({
     try {
       const res = await fetch(`/api/projects/${projectId}`, {
         method: "DELETE",
+        headers: unlockHeaders(),
       });
       if (!res.ok) {
         const d = await res.json().catch(() => null);

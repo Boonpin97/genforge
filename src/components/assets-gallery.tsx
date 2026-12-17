@@ -1,5 +1,6 @@
 "use client";
 
+import { unlockHeaders } from "@/lib/unlock-client";
 import { useEffect, useRef, useState } from "react";
 import TaskCard, { type EditVideoSource } from "./task-card";
 import { ASSET_DND } from "./drop-zone";
@@ -424,7 +425,7 @@ export default function AssetsGallery({
   const [bulkNotice, setBulkNotice] = useState<{ kind: "ok" | "err"; msg: string } | null>(null);
 
   useEffect(() => {
-    fetch("/api/projects")
+    fetch("/api/projects", { headers: unlockHeaders() })
       .then((r) => r.json())
       .then((d) => {
         if (Array.isArray(d.projects))

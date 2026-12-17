@@ -1,5 +1,6 @@
 "use client";
 
+import { unlockHeaders } from "@/lib/unlock-client";
 import { useCallback, useEffect, useState } from "react";
 import { Btn, IconBtn, RelocateSelect, Seg, TextArea, TextInput } from "./ui";
 import type { PromptKind, SavedPrompt } from "@/lib/types";
@@ -71,7 +72,7 @@ export default function PromptsGallery({
   }, [projectQs, scope, reloadNonce]);
 
   useEffect(() => {
-    fetch("/api/projects")
+    fetch("/api/projects", { headers: unlockHeaders() })
       .then((r) => r.json())
       .then((d) => {
         if (Array.isArray(d.projects))

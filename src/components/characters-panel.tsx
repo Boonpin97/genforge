@@ -1,5 +1,6 @@
 "use client";
 
+import { unlockHeaders } from "@/lib/unlock-client";
 import { useCallback, useEffect, useState } from "react";
 import DropZone, {
   AddTile,
@@ -137,7 +138,7 @@ export default function CharactersPanel({
   }, [projectQs]);
 
   useEffect(() => {
-    fetch("/api/projects")
+    fetch("/api/projects", { headers: unlockHeaders() })
       .then((r) => r.json())
       .then((d) => {
         if (Array.isArray(d.projects))

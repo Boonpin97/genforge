@@ -1,5 +1,6 @@
 "use client";
 
+import { unlockHeaders } from "@/lib/unlock-client";
 import {
   useCallback,
   useEffect,
@@ -225,7 +226,7 @@ export default function DirectorPanel({
   }, [projectQs]);
 
   useEffect(() => {
-    fetch("/api/projects")
+    fetch("/api/projects", { headers: unlockHeaders() })
       .then((r) => r.json())
       .then((d) => {
         if (Array.isArray(d.projects))
