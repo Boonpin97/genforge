@@ -6,6 +6,12 @@ It is designed as an all-in-one, story-to-video workspace in the spirit of OpenA
 
 ![GENFORGE studio — Video · Wan3.0 tab with prompt, reference media, and output settings](public/screenshot.png)
 
+## Classic+ preview
+
+[Classic+](http://localhost:3001/classic-plus) keeps the Classic tabs, editor on the left and library on the right. Open a project to try shorter instructions, compact sections and the sticky Generate bar. The settings button beside Generate jumps to output controls. Choose **Show model notes** for model details. Drag the divider or use its arrow keys. Double-click to reset.
+
+**Classic** takes you back to the same project. Classic+ shares the live library and generation credits. Use the original Classic project list for project management and Classic for **Clear all**, which affects all projects.
+
 ## Workspace and Classic
 
 Open [Workspace](http://localhost:3001/preview) on the redesign branch, or choose **Settings → Open Workspace** inside a Classic project on port 3001. Select **Classic** in the header to return to the same project. The original project list, studio and model settings remain available at `/`, `/p/<projectId>` and `/models`.
