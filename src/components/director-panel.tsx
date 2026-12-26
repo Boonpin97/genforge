@@ -13,7 +13,7 @@ import MentionTextArea from "./mention-textarea";
 import Link from "next/link";
 import { Btn, ErrorBox, Field, Panel, Seg, Select, Toggle } from "./ui";
 import { alertDone } from "@/lib/notify";
-import { draftKey, readDraft, writeDraft } from "@/lib/draft";
+import { draftKey, readDraft, scheduleDraft, writeDraft, type DraftSaveRef } from "@/lib/draft";
 import { formatSGD } from "@/lib/pricing";
 import type { ApiError, Character } from "@/lib/types";
 import type { PublicTextModel } from "@/lib/model-catalog";
@@ -82,7 +82,18 @@ function rememberStoryboardScroll(id: string, spot: ScrollSpot) {
   }, 300);
 }
 
+export type DirectorSections = {
+  history: React.ReactNode;
+  script: React.ReactNode;
+  premise: React.ReactNode;
+  cast: React.ReactNode;
+  actions: React.ReactNode;
+  error: React.ReactNode;
+};
+
 export default function DirectorPanel({
+  draftSaveRef,
+  renderLayout,
   active,
   slot,
   projectId,
@@ -90,6 +101,8 @@ export default function DirectorPanel({
   defaultModel,
 }: {
   active: boolean;
+  draftSaveRef: DraftSaveRef;
+  renderLayout?: (sections: DirectorSections) => React.ReactNode;
   slot?: HTMLElement | null;
   projectId: string | null;
   models: PublicTextModel[];
@@ -173,7 +186,7 @@ export default function DirectorPanel({
 
   useEffect(() => {
     if (draftReady.current !== draftId) return;
-    const timer = window.setTimeout(() => {
+    return scheduleDraft(draftSaveRef, async () => {
       if (draftReady.current !== draftId) return;
       const value: DirectorDraft = {
         premise,
@@ -184,9 +197,8 @@ export default function DirectorPanel({
         selectedId,
       };
       writeDraft(draftId, value);
-    }, 400);
-    return () => window.clearTimeout(timer);
-  }, [draftId, premise, extraCast, selected, modelChoice, creating, selectedId]);
+    });
+  }, [draftId, draftSaveRef, premise, extraCast, selected, modelChoice, creating, selectedId]);
 
   const loadScripts = useCallback(() => {
     return fetch(`/api/director?project=${projectQs}`)
@@ -444,9 +456,7 @@ export default function DirectorPanel({
     URL.revokeObjectURL(a.href);
   }
 
-  const scriptPane = (
-    <div className="flex flex-col gap-4">
-      {busy && (
+  const progress = busy && (
         <Panel
           title={amending ? "Revising storyboard" : "Storyboard in progress"}
         >
@@ -472,8 +482,8 @@ export default function DirectorPanel({
             <span className="font-mono text-ink">{elapsed}</span>
           </p>
         </Panel>
-      )}
-      {history.length > 0 && (
+      );
+  const versions = history.length > 0 && (
         <Panel title={`Storyboards (${history.length})`}>
           <div className="flex flex-col gap-1.5 max-h-52 overflow-y-auto">
             <button
@@ -491,7 +501,7 @@ export default function DirectorPanel({
               <span className="shrink-0 text-accent">＋</span>
               <span className="truncate flex-1">
                 New storyboard
-                {creating ? " — write the premise below" : ""}
+                {creating && !renderLayout ? " — write the premise below" : ""}
               </span>
             </button>
             {history.map((h) => {
@@ -553,8 +563,8 @@ export default function DirectorPanel({
             })}
           </div>
         </Panel>
-      )}
-      {current ? (
+      );
+  const storyboard = current ? (
         <Panel
           title={current.revised ? "Revised storyboard" : "Storyboard"}
         >
@@ -718,12 +728,16 @@ export default function DirectorPanel({
             <span className="text-accent"> Generate storyboard</span>.
           </p>
         </div>
-      )}
+      );
+  const scriptPane = (
+    <div className="flex flex-col gap-4">
+      {progress}
+      {!renderLayout && versions}
+      {storyboard}
     </div>
   );
 
-  return (
-    <div className="flex flex-col gap-4">
+  const premisePanel = (
       <Panel title={amending ? "Amendment" : "Premise"} step="01">
         <MentionTextArea
           rows={4}
@@ -764,7 +778,8 @@ export default function DirectorPanel({
           <span className="shrink-0">{premise.length}/8000</span>
         </div>
       </Panel>
-
+  );
+  const cast = (
       <Panel title="Cast" step="02">
         <div className="flex flex-wrap gap-2">
           {characters.length === 0 && (
@@ -804,8 +819,9 @@ export default function DirectorPanel({
           />
         </div>
       </Panel>
-
-      <Panel title="Action" step="03">
+  );
+  const actions = (
+      <Panel title={renderLayout ? "Writing settings" : "Action"} step="03">
         <Field label="Writer model">
           {models.length > 0 && models.length <= 3 ? (
             <Seg
@@ -821,7 +837,7 @@ export default function DirectorPanel({
             />
           ) : (
             <Link
-              href="/models"
+              href={renderLayout ? "/preview/models" : "/models"}
               className="flex items-center h-9 px-3 rounded-md border border-line bg-panel2 text-sm text-accent hover:bg-panel2/70"
             >
               Enable a writing model on the Models page
@@ -852,14 +868,24 @@ export default function DirectorPanel({
         )}
       </Panel>
 
-      {error && (
+  );
+  const failure = error && (
         <ErrorBox
           code={error.code}
           message={error.message}
           requestId={error.requestId}
         />
-      )}
+      );
 
+  if (renderLayout) return renderLayout({
+    history: versions, script: scriptPane, premise: premisePanel, cast, actions, error: failure,
+  });
+  return (
+    <div className="flex flex-col gap-4">
+      {premisePanel}
+      {cast}
+      {actions}
+      {failure}
       {slot ? createPortal(scriptPane, slot) : current ? scriptPane : null}
     </div>
   );

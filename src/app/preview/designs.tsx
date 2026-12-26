@@ -9,10 +9,10 @@ const designs = [
   { id: "gallery", label: "Gallery", description: "Browse your work with a floating composer." },
 ] as const;
 export type Design = (typeof designs)[number]["id"];
-const key = "genforge.preview.layout";
+const key = "genforge.workspace.videoLayout";
 
 export function useDesign() {
-  const [design, setDesign] = useState<Design>("focus");
+  const [design, setDesign] = useState<Design>("workspace");
   useEffect(() => {
     const id = requestAnimationFrame(() => {
       try {
@@ -31,6 +31,10 @@ export function useDesign() {
 }
 
 const paths = {
+  director: "M3 10h18v10H3zM3 10l-1-5 18-3 1 5zM7 4l3 5m4-6 3 5",
+  characters: "M15 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M3 21v-2a6 6 0 0 1 6-5h4a6 6 0 0 1 6 5v2M18 4a4 4 0 0 1 0 7m1 3q4 1 4 6",
+  analytics: "M3 3v18h18M8 16v-4m5 4V6m5 10V9",
+  library: "M3 4h4v16H3zM10 4v16m4-15 4-1 4 15-4 1z",
   focus: "M3 8V4h5m8 0h5v4m0 8v4h-5M8 20H3v-4M8 10h8m-8 4h5",
   workspace: "M3 4h18v16H3zM8 4v16M16 4v16",
   gallery: "M3 4h8v7H3zM15 4h6v7h-6zM3 15h6v5H3zM13 15h8v5h-8z",
@@ -64,21 +68,13 @@ export function Brand() {
   </span>;
 }
 
-export function Choices({ design, choose, large }: ReturnType<typeof useDesign> & { large?: boolean }) {
+export function Choices({ design, choose }: ReturnType<typeof useDesign>) {
   return (
-    <div role="group" aria-label="Video studio layout" className={large ? s.cards : s.choices}>
+    <select className={s.layoutChoice} value={design} aria-label="Video layout"
+      onChange={(event) => choose(event.target.value as Design)}>
       {designs.map(({ id, label, description }) => (
-        <button type="button" key={id} aria-pressed={design === id}
-          onClick={() => choose(id)} title={description}>
-          {large && (
-            <span className={s.diagram} data-design={id} aria-hidden="true">
-              <i /><i /><i /><i /><i /><i />
-            </span>
-          )}
-          <span><Glyph name={id} />{label}</span>
-          {large && <small>{description}</small>}
-        </button>
+        <option key={id} value={id} title={description}>{label}</option>
       ))}
-    </div>
+    </select>
   );
 }

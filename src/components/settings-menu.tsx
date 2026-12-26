@@ -27,7 +27,8 @@ type View = "root" | "notifications" | "volume";
 
 const pct = (v: number) => Math.round(v * 100);
 
-export default function SettingsMenu({ previewHref, navigate }: {
+export default function SettingsMenu({ previewHref, navigate, onModels }: {
+  onModels?: () => void;
   previewHref: string;
   navigate: (event: { preventDefault: () => void }, href: string) => void;
 }) {
@@ -113,8 +114,8 @@ export default function SettingsMenu({ previewHref, navigate }: {
               onClick={() => setOpen(false)}
               className="block px-3 py-2.5 hover:bg-panel2"
             >
-              <span className="block text-sm text-ink">Try the Video studio preview</span>
-              <span className="block text-2xs text-muted">Compare three layouts with this project</span>
+              <span className="block text-sm text-ink">{onModels ? "Open Classic" : "Open Workspace"}</span>
+              <span className="block text-2xs text-muted">Switch interface for this project</span>
             </Link>
             <button
               type="button"
@@ -149,7 +150,10 @@ export default function SettingsMenu({ previewHref, navigate }: {
               </span>
             </button>
             <Link
-              href="/models"
+              href={onModels ? "/preview/models" : "/models"}
+              onNavigate={(event) => {
+                if (onModels) { event.preventDefault(); onModels(); }
+              }}
               onClick={() => setOpen(false)}
               className="w-full px-3 py-2.5 flex items-center gap-3 text-left hover:bg-panel2 transition-colors"
             >

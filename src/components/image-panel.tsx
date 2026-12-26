@@ -11,7 +11,7 @@ import DropZone, {
   formatBytes,
   type AssetDropData,
 } from "./drop-zone";
-import { draftKey, loadBlob, readDraft, stashMedia, writeDraft } from "@/lib/draft";
+import { draftKey, loadBlob, readDraft, scheduleDraft, stashMedia, writeDraft, type DraftSaveRef } from "@/lib/draft";
 import MentionTextArea, {
   escapeRe,
   type MediaMention,
@@ -163,7 +163,19 @@ async function fromDraftImage(d: DraftImage): Promise<ImageItem | null> {
   return { ...meta, dataUrl: await blobToDataUrl(blob), state: "ready" };
 }
 
+export type ImageSections = {
+  prompt: React.ReactNode;
+  references: React.ReactNode;
+  settings: React.ReactNode;
+  actions: React.ReactNode;
+  undo: React.ReactNode;
+  addAsset: (asset: AssetDropData) => void;
+  addFiles: (files: File[]) => void;
+};
+
 export default function ImagePanel({
+  renderLayout,
+  draftSaveRef,
   onSubmit,
   promptInjection,
   onSavePrompt,
@@ -173,6 +185,8 @@ export default function ImagePanel({
   defaultModel,
 }: {
   onSubmit: (payload: ImageSubmitPayload) => Promise<boolean>;
+  renderLayout?: (form: ImageSections) => React.ReactNode;
+  draftSaveRef: DraftSaveRef;
   promptInjection?: { text: string; nonce: number } | null;
   onSavePrompt?: (text: string) => Promise<boolean>;
   reuse: { settings: ImageSettings; nonce: number } | null;
@@ -398,7 +412,7 @@ export default function ImagePanel({
   useEffect(() => {
     if (draftReady.current !== draftId) return;
     const seq = ++draftSeq.current;
-    const timer = window.setTimeout(async () => {
+    return scheduleDraft(draftSaveRef, async () => {
       const list = await Promise.all(items.map(toDraftImage));
       if (seq !== draftSeq.current || draftReady.current !== draftId) return;
       const value: ImageDraft = {
@@ -413,9 +427,8 @@ export default function ImagePanel({
         items: list.filter((x): x is DraftImage => Boolean(x)),
       };
       writeDraft(draftId, value);
-    }, 400);
-    return () => window.clearTimeout(timer);
-  }, [draftId, prompt, negativePrompt, modelChoice, size, n, promptExtend, watermark, seed, items]);
+    });
+  }, [draftId, draftSaveRef, prompt, negativePrompt, modelChoice, size, n, promptExtend, watermark, seed, items]);
 
   function bindingLineFrom(list: ImageItem[], c: Character): string {
     const readyList = list.filter((i) => i.state === "ready" && i.dataUrl);
@@ -732,9 +745,7 @@ export default function ImagePanel({
     )
     .join("|");
 
-  return (
-    <div className="flex flex-col gap-4">
-      {undoReuse && (
+  const undo = undoReuse && (
         <div
           className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line bg-panel2 px-3 py-1.5"
           aria-live="polite"
@@ -749,10 +760,12 @@ export default function ImagePanel({
             Dismiss
           </Btn>
         </div>
-      )}
+      );
+  const promptPanel = (
       <Panel title="Prompt" step="01">
         <MentionTextArea
           rows={5}
+              placeholder={renderLayout ? "Describe the image. Type @ to add a character or reference…" : undefined}
           value={prompt}
           onChange={setPrompt}
           projectId={projectId}
@@ -790,7 +803,8 @@ export default function ImagePanel({
         </div>
         )}
       </Panel>
-
+  );
+  const references = (
       <DropArea onFiles={handleFiles} onAssetDrop={handleAssetDrop} className="rounded-lg">
       <Panel title="Reference images" step="02">
         {items.length === 0 && MAX_IMAGES === 0 && (
@@ -905,7 +919,8 @@ export default function ImagePanel({
         )}
       </Panel>
       </DropArea>
-
+  );
+  const settings = (
       <Panel title="Output settings" step="03">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Field label="Model" hint={entry ? undefined : "none enabled"}>
@@ -923,7 +938,7 @@ export default function ImagePanel({
               />
             ) : (
               <Link
-                href="/models"
+                href={renderLayout ? "/preview/models" : "/models"}
                 className="flex items-center h-9 px-3 rounded-md border border-line bg-panel2 text-sm text-accent hover:bg-panel2/70"
               >
                 Enable an image model on the Models page
@@ -984,7 +999,8 @@ export default function ImagePanel({
           )}
         </div>
       </Panel>
-
+  );
+  const actions = (
       <Btn
         onClick={handleSubmit}
         disabled={loading || preparing}
@@ -997,6 +1013,18 @@ export default function ImagePanel({
             ? "Loading images…"
             : "Generate image"}
       </Btn>
+  );
+  if (renderLayout) return renderLayout({
+    prompt: promptPanel, references, settings, actions, undo,
+    addAsset: handleAssetDrop, addFiles: handleFiles,
+  });
+  return (
+    <div className="flex flex-col gap-4">
+      {undo}
+      {promptPanel}
+      {references}
+      {settings}
+      {actions}
     </div>
   );
 }

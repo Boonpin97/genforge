@@ -11,11 +11,11 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import VideoPanel, { type VideoSections, type VideoSubmitPayload } from "./video-panel";
-import ImagePanel, { type ImageSubmitPayload } from "./image-panel";
-import CharactersPanel from "./characters-panel";
+import ImagePanel, { type ImageSections, type ImageSubmitPayload } from "./image-panel";
+import CharactersPanel, { type CharacterSections } from "./characters-panel";
 import SettingsMenu from "./settings-menu";
 import ProjectName from "./project-name";
-import DirectorPanel from "./director-panel";
+import DirectorPanel, { type DirectorSections } from "./director-panel";
 import AnalyticsPanel from "./analytics-panel";
 import AssetsGallery from "./assets-gallery";
 import type { EditVideoSource } from "./task-card";
@@ -43,7 +43,7 @@ import type {
   VideoSettings,
 } from "@/lib/types";
 
-type Tab = "video" | "image" | "characters" | "director" | "analytics";
+type Tab = "video" | "image" | "characters" | "director" | "analytics" | "library" | "models";
 type AssetPane = "generated" | "uploaded" | "prompts";
 
 let attachNonce = 0;
@@ -164,7 +164,11 @@ function apiError(data: unknown, status: number): ApiError {
   };
 }
 
-export type VideoWorkspace = {
+type RenderPanel<T> = (layout?: (sections: T) => React.ReactNode) => React.ReactNode;
+
+export type StudioWorkspace = {
+  tab: Tab;
+  setTab: (tab: Tab) => void;
   projectId: string | null;
   projectName: string;
   gallery: TaskRecord[];
@@ -177,28 +181,36 @@ export type VideoWorkspace = {
   navigate: (event: { preventDefault: () => void }, href: string) => void;
   uploadsNonce: number;
   promptsNonce: number;
-  onUsePrompt: (text: string) => void;
+  onUsePrompt: (target: "video" | "image", text: string) => void;
   onReuse: (task: TaskRecord) => Promise<void>;
   onEditVideo: (src: EditVideoSource) => void;
   onStopRetry: (task: TaskRecord) => Promise<void>;
   onUploaded: () => void;
-  form: VideoSections;
+  video: RenderPanel<VideoSections>;
+  image: RenderPanel<ImageSections>;
+  characters: RenderPanel<CharacterSections>;
+  director: RenderPanel<DirectorSections>;
+  setDirectorSlot: (element: HTMLDivElement | null) => void;
+  analytics: React.ReactNode;
+  libraryContent: React.ReactNode;
+  refreshModels: () => void;
 };
 
 export default function Studio({
   projectId,
   projectName,
-  renderVideo,
+  renderWorkspace,
 }: {
   projectId: string | null;
   projectName?: string;
-  renderVideo?: (workspace: VideoWorkspace) => React.ReactNode;
+  renderWorkspace?: (workspace: StudioWorkspace) => React.ReactNode;
 }) {
   const [tab, setTab] = useState<Tab>("video");
   const [tasks, setTasks] = useState<TaskRecord[]>([]);
   const [assets, setAssets] = useState<TaskRecord[]>([]);
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [models, setModels] = useState<PublicModel[]>([]);
+  const [modelRevision, setModelRevision] = useState(0);
   const [roles, setRoles] = useState<Roles | null>(null);
   const [defaults, setDefaults] = useState<{ video?: string; image?: string }>({});
   const [videoEditSource, setVideoEditSource] = useState<
@@ -236,22 +248,26 @@ export default function Studio({
   const draggingRef = useRef(false);
   const alertedRef = useRef<Set<string>>(new Set());
   const draftSaveRef = useRef<(() => Promise<void>) | null>(null);
+  const imageSaveRef = useRef<(() => Promise<void>) | null>(null);
+  const directorSaveRef = useRef<(() => Promise<void>) | null>(null);
   const router = useRouter();
-  const navigate: VideoWorkspace["navigate"] = (event, href) => {
-    const save = draftSaveRef.current;
-    if (!save) return;
+  const navigate: StudioWorkspace["navigate"] = (event, href) => {
+    const saves = [draftSaveRef, imageSaveRef, directorSaveRef].flatMap(
+      (ref) => ref.current ? [ref.current()] : []
+    );
+    if (!saves.length) return;
     event.preventDefault();
-    void save().then(() => router.push(href));
+    void Promise.all(saves).then(() => router.push(href));
   };
 
   useEffect(() => {
-    if (renderVideo) return;
+    if (renderWorkspace) return;
     const raf = requestAnimationFrame(() => {
       const v = Number(localStorage.getItem("genforge.split"));
       if (v >= 25 && v <= 78) setSplit(v);
     });
     return () => cancelAnimationFrame(raf);
-  }, [renderVideo]);
+  }, [renderWorkspace]);
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
@@ -307,11 +323,11 @@ export default function Studio({
   }, [projectId]);
 
   useEffect(() => {
-    if (renderVideo) return;
+    if (renderWorkspace) return;
     try {
       localStorage.setItem("genforge.split", String(Math.round(split)));
     } catch {}
-  }, [split, renderVideo]);
+  }, [split, renderWorkspace]);
 
   function onDividerDown(e: React.PointerEvent<HTMLDivElement>) {
     e.preventDefault();
@@ -472,7 +488,7 @@ export default function Studio({
       alive = false;
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, []);
+  }, [modelRevision]);
 
   const videoModels = useMemo(
     () => models.filter((m): m is PublicModel & VideoModel => m.kind === "video"),
@@ -1269,7 +1285,7 @@ export default function Studio({
     (t) => t.status === "queued" || t.status === "running" || t.status === "submitting"
   ).length;
 
-  const videoPanel = (
+  const video: RenderPanel<VideoSections> = (renderLayout) => (
     <VideoPanel
       draftSaveRef={draftSaveRef}
       onSubmit={submitVideo}
@@ -1281,30 +1297,99 @@ export default function Studio({
       defaultModel={defaults.video}
       editSource={videoEditSource}
       active={tab === "video"}
-      renderLayout={renderVideo && ((form) => renderVideo({
-        projectId,
-        projectName: projectName ?? "Unassigned",
-        gallery,
-        activeCount,
-        configured,
-        banner: banner || pasteNote,
-        dismissBanner: () => { setBanner(null); setPasteNote(null); },
-        assetPane,
-        setAssetPane,
-        navigate,
-        uploadsNonce,
-        promptsNonce,
-        onUsePrompt: (text) => loadPrompt("video", text),
-        onReuse: reuseSettings,
-        onEditVideo: editVideo,
-        onStopRetry: stopRetry,
-        onUploaded: () => setUploadsNonce((n) => n + 1),
-        form,
-      }))}
+      renderLayout={renderLayout}
     />
   );
+  const image: RenderPanel<ImageSections> = (renderLayout) => (
+    <ImagePanel
+      draftSaveRef={imageSaveRef}
+      onSubmit={submitImage}
+      promptInjection={imagePrompt}
+      onSavePrompt={(text) => savePrompt("image", text)}
+      reuse={imageReuse}
+      projectId={projectId}
+      models={imageModels}
+      defaultModel={defaults.image}
+      renderLayout={renderLayout}
+    />
+  );
+  const director: RenderPanel<DirectorSections> = (renderLayout) => (
+    <DirectorPanel
+      draftSaveRef={directorSaveRef}
+      active={tab === "director"}
+      slot={directorSlot}
+      projectId={projectId}
+      models={textModels}
+      defaultModel={roles?.director}
+      renderLayout={renderLayout}
+    />
+  );
+  const characters: RenderPanel<CharacterSections> = (renderLayout) => (
+    <CharactersPanel projectId={projectId} renderLayout={renderLayout} />
+  );
+  const analytics = <AnalyticsPanel projectId={projectId} active={tab === "analytics"} />;
 
-  if (renderVideo) return videoPanel;
+  const libraryContent = assetPane === "prompts" ? (
+    <div className="max-h-[calc(100vh-140px)] lg:max-h-none lg:flex-1 lg:min-h-0 overflow-y-auto pr-1 overscroll-contain">
+      <PromptsGallery
+        projectId={projectId}
+        onUse={loadPrompt}
+        reloadNonce={promptsNonce}
+      />
+    </div>
+  ) : assetPane === "uploaded" ? (
+    <div className="max-h-[calc(100vh-140px)] lg:max-h-none lg:flex-1 lg:min-h-0 overflow-y-auto pr-1 overscroll-contain">
+      <UploadsGallery
+        projectId={projectId}
+        reloadNonce={uploadsNonce}
+      />
+    </div>
+  ) : gallery.length === 0 ? (
+    <div className="border border-dashed border-line rounded-lg px-6 py-12 text-center">
+      <p className="text-sm font-medium text-ink mb-1.5">
+        Nothing generated yet
+      </p>
+      <p className="text-xs text-muted max-w-[42ch] mx-auto">
+        Write a prompt and generate — results land here. Click any
+        result to see its prompt, references and cost, or to reuse its
+        settings.
+      </p>
+    </div>
+  ) : (
+    <div className="max-h-[calc(100vh-140px)] lg:max-h-none lg:flex-1 lg:min-h-0 overflow-y-auto pr-1 overscroll-contain">
+      <AssetsGallery
+        tasks={gallery}
+        onReuse={reuseSettings}
+        onEditVideo={editVideo}
+        onDelete={removeAsset}
+        onToggleHidden={toggleHidden}
+        onTogglePinned={togglePinned}
+        onStopRetry={stopRetry}
+        projectId={projectId}
+        onChanged={loadAssets}
+        onUploaded={() => {
+          setUploadsNonce((n) => n + 1);
+          setAssetPane("uploaded");
+        }}
+      />
+    </div>
+  );
+
+  if (renderWorkspace) return renderWorkspace({
+    refreshModels: () => setModelRevision((n) => n + 1),
+    projectId,
+    projectName: projectName ?? "Unassigned",
+    tab, setTab, video, image, characters, director, setDirectorSlot, analytics,
+    gallery, activeCount, configured, libraryContent, assetPane, setAssetPane, navigate,
+    banner: banner || pasteNote,
+    dismissBanner: () => { setBanner(null); setPasteNote(null); },
+    uploadsNonce, promptsNonce,
+    onUsePrompt: loadPrompt,
+    onReuse: reuseSettings,
+    onEditVideo: editVideo,
+    onStopRetry: stopRetry,
+    onUploaded: () => setUploadsNonce((n) => n + 1),
+  });
 
   return (
     <div className="flex flex-col min-h-screen lg:h-screen lg:overflow-hidden">
@@ -1423,36 +1508,19 @@ export default function Studio({
           </div>
 
           <div className={tab === "video" ? "block" : "hidden"}>
-            {videoPanel}
+            {video()}
           </div>
           <div className={tab === "image" ? "block" : "hidden"}>
-            <ImagePanel
-              onSubmit={submitImage}
-              promptInjection={imagePrompt}
-              onSavePrompt={(text) => savePrompt("image", text)}
-              reuse={imageReuse}
-              projectId={projectId}
-              models={imageModels}
-              defaultModel={defaults.image}
-            />
+            {image()}
           </div>
           <div className={tab === "characters" ? "block" : "hidden"}>
-            <CharactersPanel projectId={projectId} />
+            {characters()}
           </div>
           <div className={tab === "director" ? "block" : "hidden"}>
-            <DirectorPanel
-              active={tab === "director"}
-              slot={directorSlot}
-              projectId={projectId}
-              models={textModels}
-              defaultModel={roles?.director}
-            />
+            {director()}
           </div>
           <div className={tab === "analytics" ? "block" : "hidden"}>
-            <AnalyticsPanel
-              projectId={projectId}
-              active={tab === "analytics"}
-            />
+            {analytics}
           </div>
         </div>
 
@@ -1519,51 +1587,7 @@ export default function Studio({
                   {pasteNote}
                 </p>
               )}
-              {assetPane === "prompts" ? (
-                <div className="max-h-[calc(100vh-140px)] lg:max-h-none lg:flex-1 lg:min-h-0 overflow-y-auto pr-1 overscroll-contain">
-                  <PromptsGallery
-                    projectId={projectId}
-                    onUse={loadPrompt}
-                    reloadNonce={promptsNonce}
-                  />
-                </div>
-              ) : assetPane === "uploaded" ? (
-                <div className="max-h-[calc(100vh-140px)] lg:max-h-none lg:flex-1 lg:min-h-0 overflow-y-auto pr-1 overscroll-contain">
-                  <UploadsGallery
-                    projectId={projectId}
-                    reloadNonce={uploadsNonce}
-                  />
-                </div>
-              ) : gallery.length === 0 ? (
-                <div className="border border-dashed border-line rounded-lg px-6 py-12 text-center">
-                  <p className="text-sm font-medium text-ink mb-1.5">
-                    Nothing generated yet
-                  </p>
-                  <p className="text-xs text-muted max-w-[42ch] mx-auto">
-                    Write a prompt and generate — results land here. Click any
-                    result to see its prompt, references and cost, or to reuse its
-                    settings.
-                  </p>
-                </div>
-              ) : (
-                <div className="max-h-[calc(100vh-140px)] lg:max-h-none lg:flex-1 lg:min-h-0 overflow-y-auto pr-1 overscroll-contain">
-                  <AssetsGallery
-                    tasks={gallery}
-                    onReuse={reuseSettings}
-                    onEditVideo={editVideo}
-                    onDelete={removeAsset}
-                    onToggleHidden={toggleHidden}
-                    onTogglePinned={togglePinned}
-                    onStopRetry={stopRetry}
-                    projectId={projectId}
-                    onChanged={loadAssets}
-                    onUploaded={() => {
-                      setUploadsNonce((n) => n + 1);
-                      setAssetPane("uploaded");
-                    }}
-                  />
-                </div>
-              )}
+              {libraryContent}
             </>
           )}
         </aside>

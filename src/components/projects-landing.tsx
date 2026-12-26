@@ -60,7 +60,9 @@ function timeAgo(ts: number): string {
   return `${Math.floor(s / 86400)}d ago`;
 }
 
-export default function ProjectsLanding() {
+export default function ProjectsLanding({ workspaceBrand }: { workspaceBrand?: React.ReactNode }) {
+  const [query, setQuery] = useState("");
+  const root = workspaceBrand ? "/preview" : "/p";
   const router = useRouter();
   const [projects, setProjects] = useState<ProjectWithCounts[]>([]);
   const [unassigned, setUnassigned] = useState<ProjectCounts | null>(null);
@@ -124,7 +126,7 @@ export default function ProjectsLanding() {
       }
       setNewName("");
       setCreating(false);
-      router.push(`/p/${data.project.id}`);
+      router.push(`${root}/${data.project.id}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Create failed");
     } finally {
@@ -229,14 +231,16 @@ export default function ProjectsLanding() {
       unassigned.uploads
     : 0;
 
+  const matches = (name: string) => name.toLowerCase().includes(query.trim().toLowerCase());
+  const visible = projects.filter((p) => (!workspaceBrand || !p.hidden || token) && matches(p.name));
   return (
     <div className="min-h-screen flex flex-col">
       <header className="border-b border-line bg-panel/70 backdrop-blur sticky top-0 z-20">
         <div className="px-4 sm:px-6 py-3 flex items-center gap-2.5">
-          <span className="font-semibold text-xl tracking-[0.08em] text-ink">
+          {workspaceBrand || <span className="font-semibold text-xl tracking-[0.08em] text-ink">
             GENFORGE
-          </span>
-          <span className="text-sm text-muted">Pick a project to open the studio</span>
+          </span>}
+          <span className="text-sm text-muted">{workspaceBrand ? "Workspace" : "Pick a project to open the studio"}</span>
           <IconBtn
             title={token ? "Hide hidden projects again" : "Show hidden projects"}
             active={Boolean(lockMode) && !token}
@@ -254,15 +258,27 @@ export default function ProjectsLanding() {
             <LockIcon className="w-4 h-4" open={Boolean(token)} />
           </IconBtn>
           <Link
-            href="/models"
+            href={workspaceBrand ? "/preview/models" : "/models"}
             className="ml-auto text-sm text-muted hover:text-accent transition-colors"
           >
             Models and API keys
           </Link>
+          {workspaceBrand && <Link href="/" className="text-sm border border-line rounded-md px-3 py-1.5 hover:text-accent">Classic</Link>}
         </div>
       </header>
 
       <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-8">
+        {workspaceBrand && (
+          <div className="flex items-center gap-3 flex-wrap mb-6">
+            <div className="mr-auto">
+              <h1 className="text-xl font-semibold">Projects</h1>
+              <p className="text-xs text-muted">Workspace and Classic share saved projects and generation credits.</p>
+            </div>
+            <input aria-label="Find project" type="search" value={query} onChange={(e) => setQuery(e.target.value)}
+              className="bg-panel border border-line rounded-md px-3 h-9 text-sm w-52" placeholder="Find project" />
+            <Btn onClick={() => { setQuery(""); setCreating(true); }}>+ New project</Btn>
+          </div>
+        )}
         {error && (
           <p className="mb-4 text-xs font-mono text-danger border border-danger/40 bg-danger/5 rounded-md px-3 py-2">
             {error}
@@ -323,17 +339,17 @@ export default function ProjectsLanding() {
         )}
         {loaded && (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {projects.map((p) => (
+            {visible.map((p) => (
               <div
                 key={p.id}
                 role="button"
                 tabIndex={0}
                 onClick={() =>
-                  renamingId !== p.id && router.push(`/p/${p.id}`)
+                  renamingId !== p.id && router.push(`${root}/${p.id}`)
                 }
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && renamingId !== p.id)
-                    router.push(`/p/${p.id}`);
+                    router.push(`${root}/${p.id}`);
                 }}
                 className="group relative border border-line bg-panel rounded-md p-4 hover:border-accent/60 transition-colors cursor-pointer text-left"
               >
@@ -413,13 +429,13 @@ export default function ProjectsLanding() {
               </div>
             ))}
 
-            {unassignedTotal > 0 && unassigned && (
+            {(workspaceBrand || unassignedTotal > 0) && unassigned && matches("Unassigned") && (
               <div
                 role="button"
                 tabIndex={0}
-                onClick={() => router.push("/p/none")}
+                onClick={() => router.push(`${root}/none`)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") router.push("/p/none");
+                  if (e.key === "Enter") router.push(`${root}/none`);
                 }}
                 className="group relative border border-dashed border-line bg-panel/50 rounded-md p-4 hover:border-warn/60 transition-colors cursor-pointer text-left"
               >
@@ -440,6 +456,7 @@ export default function ProjectsLanding() {
               </div>
             )}
 
+            {workspaceBrand && !visible.length && !matches("Unassigned") && <p className="text-muted">No matching projects.</p>}
             {creating ? (
               <div className="border border-accent/60 bg-panel rounded-md p-4">
                 <input
@@ -478,7 +495,7 @@ export default function ProjectsLanding() {
                   </button>
                 </div>
               </div>
-            ) : (
+            ) : workspaceBrand ? null : (
               <button
                 type="button"
                 onClick={() => setCreating(true)}

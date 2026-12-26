@@ -825,7 +825,10 @@ function AddModel({
   );
 }
 
-export default function ModelsPage() {
+export default function ModelsPage({ workspace, onSaved }: {
+  workspace?: boolean;
+  onSaved?: () => void;
+}) {
   const [cfg, setCfg] = useState<PublicConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -859,6 +862,7 @@ export default function ModelsPage() {
       const d = await res.json();
       if (!res.ok) throw new Error(d?.message || `HTTP ${res.status}`);
       setCfg(d);
+      onSaved?.();
       setSaved("Saved to genforge.config.json");
       window.setTimeout(() => setSaved(null), 2500);
       return true;
@@ -868,7 +872,7 @@ export default function ModelsPage() {
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [onSaved]);
 
   const counts = useMemo(() => {
     const c: Record<ModelKind, { on: number; all: number }> = {
@@ -898,6 +902,7 @@ export default function ModelsPage() {
 
   return (
     <div className="min-h-screen flex flex-col">
+      {workspace ? <div aria-live="polite" className="text-sm text-ok">{saved}</div> : (
       <header className="border-b border-line bg-panel/70 backdrop-blur sticky top-0 z-20">
         <div className="px-4 sm:px-6 py-3 flex items-center gap-3">
           <Link
@@ -914,7 +919,7 @@ export default function ModelsPage() {
             {saved}
           </span>
         </div>
-      </header>
+      </header> )}
 
       <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-8 flex flex-col gap-5">
         <p className="text-sm text-muted max-w-[75ch]">
@@ -935,7 +940,7 @@ export default function ModelsPage() {
 
         {cfg && (
           <>
-            <Panel title="API keys" step="01">
+            <Panel id={workspace ? "providers" : undefined} title="API keys" step="01">
               <div className="flex flex-col gap-3">
                 <ProviderCard
                   id="dashscope"
@@ -964,7 +969,7 @@ export default function ModelsPage() {
               </div>
             </Panel>
 
-            <Panel title="Custom APIs" step="02">
+            <Panel id={workspace ? "custom" : undefined} title="Custom APIs" step="02">
               <p className="text-xs text-muted mb-3 max-w-[75ch]">
                 Bring a model from any other service. Describe how to call it — the request
                 body with placeholders, and where the image, video or text is in the answer —
@@ -979,7 +984,7 @@ export default function ModelsPage() {
               </div>
             </Panel>
 
-            <Panel title="Default models" step="03">
+            <Panel id={workspace ? "defaults" : undefined} title="Default models" step="03">
               <p className="text-xs text-muted mb-3">
                 What each tab starts on when it has nothing remembered — a new tab, a new
                 project, or when the model it last used is turned off. A model you pick in a
@@ -1010,7 +1015,7 @@ export default function ModelsPage() {
               </div>
             </Panel>
 
-            <Panel title="Models" step="04">
+            <Panel id={workspace ? "catalog" : undefined} title="Models" step="04">
               <div className="flex flex-wrap items-center gap-3 mb-2">
                 <Seg
                   value={kind}
@@ -1052,7 +1057,7 @@ export default function ModelsPage() {
               />
             </Panel>
 
-            <Panel title="Writing roles" step="05">
+            <Panel id={workspace ? "roles" : undefined} title="Writing roles" step="05">
               <p className="text-xs text-muted mb-3">
                 Which writing model does each job. Only models that are on and have a key
                 are listed; if a pick is turned off, the first available one is used.

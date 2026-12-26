@@ -11,11 +11,13 @@ export function fmtElapsed(task: TaskRecord, now: number): string {
 }
 
 export function Panel({
+  id,
   title,
   step,
   children,
   className = "",
 }: {
+  id?: string;
   title?: string;
   step?: string;
   children: ReactNode;
@@ -23,6 +25,7 @@ export function Panel({
 }) {
   return (
     <section
+      id={id}
       className={`border border-line bg-panel rounded-lg shadow-panel ${className}`}
     >
       {title && (

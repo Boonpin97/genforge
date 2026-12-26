@@ -19,6 +19,8 @@ import { alertDone } from "@/lib/notify";
 import {
   OSS_TTL_MS,
   draftKey,
+  scheduleDraft,
+  type DraftSaveRef,
   loadBlob,
   ossUploadedAt,
   readDraft,
@@ -383,7 +385,7 @@ export default function VideoPanel({
   reuse: { settings: VideoSettings; nonce: number; characterIds?: string[] } | null;
   active?: boolean;
   renderLayout?: (sections: VideoSections) => ReactNode;
-  draftSaveRef: React.RefObject<(() => Promise<void>) | null>;
+  draftSaveRef: DraftSaveRef;
   projectId: string | null;
   models: PublicVideoModel[];
   defaultModel?: string;
@@ -1173,19 +1175,7 @@ export default function VideoPanel({
       };
       writeDraft(draftId, value);
     };
-    let writing: Promise<void> | undefined;
-    const flush = () => {
-      writing ??= save().finally(() => {
-        if (draftSaveRef.current === flush) draftSaveRef.current = null;
-      });
-      return writing;
-    };
-    draftSaveRef.current = flush;
-    const timer = window.setTimeout(flush, 400);
-    return () => {
-      window.clearTimeout(timer);
-      if (draftSaveRef.current === flush) draftSaveRef.current = null;
-    };
+    return scheduleDraft(draftSaveRef, save);
   }, [
     draftSaveRef,
     draftId,
@@ -3120,7 +3110,7 @@ export default function VideoPanel({
               />
             ) : (
               <Link
-                href="/models"
+                href={renderLayout ? "/preview/models" : "/models"}
                 className="flex items-center h-9 px-3 rounded-md border border-line bg-panel2 text-sm text-accent hover:bg-panel2/70"
               >
                 Enable a video model on the Models page

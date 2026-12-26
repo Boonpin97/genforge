@@ -6,15 +6,15 @@ It is designed as an all-in-one, story-to-video workspace in the spirit of OpenA
 
 ![GENFORGE studio — Video · Wan3.0 tab with prompt, reference media, and output settings](public/screenshot.png)
 
-## Video studio preview
+## Workspace and Classic
 
-Classic stays at `/` and `/p/<projectId>`. On the redesign branch, open [Video studio preview](http://localhost:3001/preview) or select **Try the Video studio preview** in the project’s Settings menu on port 3001. Use **Classic** to return to the same project. The preview remembers your last layout on this browser and port.
+Open [Workspace](http://localhost:3001/preview) on the redesign branch, or choose **Settings → Open Workspace** inside a Classic project on port 3001. Select **Classic** in the header to return to the same project. The original project list, studio and model settings remain available at `/`, `/p/<projectId>` and `/models`.
 
-- **Focus** centers the prompt and keeps references and output settings collapsible.
-- **Workspace** keeps results, the composer and output controls side by side on wide screens. Drag either divider or use its arrow keys.
-- **Gallery** gives most of the screen to media. Minimize the composer to browse, then open a result to play it, reuse its settings or attach it as a reference.
+- **Video** and **Images** put the library, editor and output controls side by side on wide screens. Drag either divider or use its arrow keys. Video also offers Focus and Gallery layouts.
+- **Director** brings storyboard history, the premise, revisions, writing settings and cast together. Use **Characters** to manage looks and references.
+- **Library** includes generated media, uploads and saved prompts. **Analytics** shows usage and estimated costs. Open **Models and API keys** from the project list or the sliders button.
 
-All three layouts share one video draft and job list. **The preview uses your live projects, saved prompts, uploads and provider credits.** Switch layouts using the top bar. Use Classic for deletion, project management and the other generation tools. Drafts are local to a browser tab and port. Switching between ports only shares saved server data.
+**Workspace uses the live library and provider credits.** Saved changes, including deletions and model settings, apply to both interfaces. Refresh another open tab to see changes. Video, image and Director drafts stay in the same browser tab and port when you use the interface links. They do not transfer between ports 3001 and 3000.
 
 ## What it does
 

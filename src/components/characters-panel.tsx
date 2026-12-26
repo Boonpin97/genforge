@@ -35,10 +35,19 @@ const MAX_LOOKS = 12;
 
 type PendingImage = { file: File; url: string };
 
+export type CharacterSections = {
+  list: React.ReactNode;
+  editor: React.ReactNode;
+  addAsset: (asset: AssetDropData) => void;
+  addFiles: (files: File[]) => void;
+};
+
 export default function CharactersPanel({
   projectId,
+  renderLayout,
 }: {
   projectId: string | null;
+  renderLayout?: (sections: CharacterSections) => React.ReactNode;
 }) {
   const projectQs = projectId === null ? "none" : projectId;
   const [characters, setCharacters] = useState<Character[]>([]);
@@ -513,8 +522,7 @@ export default function CharactersPanel({
   const editingLooks = editingChar ? characterLooks(editingChar) : [];
   const editingActiveId = editingChar ? activeLook(editingChar).id : null;
 
-  return (
-    <div className="flex flex-col gap-4">
+  const editor = (
       <Panel title={editingId ? "Edit character" : "New character"} step={editingId ? "✎" : "+"}>
         {editingId && (
           <div className="mb-4 flex items-center justify-between border border-accent/40 bg-accent/5 rounded-md px-3 py-2">
@@ -810,7 +818,8 @@ export default function CharactersPanel({
           </Btn>
         </div>
       </Panel>
-
+  );
+  const list = (
       <Panel title={`Saved characters (${characters.length})`}>
         {listNotice && (
           <p
@@ -826,7 +835,7 @@ export default function CharactersPanel({
         )}
         {characters.length === 0 ? (
           <p className="text-sm text-muted py-4 text-center">
-            No characters yet — create one above.
+            {renderLayout ? "Use New character to add your first character." : "No characters yet — create one above."}
           </p>
         ) : (
           <div className="flex flex-col gap-2.5">
@@ -960,6 +969,12 @@ export default function CharactersPanel({
           </div>
         )}
       </Panel>
+  );
+  return (
+    <>
+      {renderLayout
+        ? renderLayout({ list, editor, addAsset, addFiles: addImages })
+        : <div className="flex flex-col gap-4">{editor}{list}</div>}
       {viewer && (
         <ImageViewer
           images={viewer.images}
@@ -968,6 +983,6 @@ export default function CharactersPanel({
           onClose={closeViewer}
         />
       )}
-    </div>
+    </>
   );
 }

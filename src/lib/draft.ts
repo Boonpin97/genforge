@@ -13,6 +13,24 @@ export function draftKey(projectId: string | null, panel: string) {
   return `genforge.draft.${projectId ?? "none"}.${panel}`;
 }
 
+export type DraftSaveRef = { current: (() => Promise<void>) | null };
+
+export function scheduleDraft(ref: DraftSaveRef, save: () => Promise<void>) {
+  let writing: Promise<void> | undefined;
+  const flush = () => {
+    writing ??= save().finally(() => {
+      if (ref.current === flush) ref.current = null;
+    });
+    return writing;
+  };
+  ref.current = flush;
+  const timer = window.setTimeout(flush, 400);
+  return () => {
+    window.clearTimeout(timer);
+    if (ref.current === flush) ref.current = null;
+  };
+}
+
 export function readDraft<T>(key: string): T | null {
   try {
     const raw = sessionStorage.getItem(key);
