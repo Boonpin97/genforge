@@ -27,7 +27,10 @@ type View = "root" | "notifications" | "volume";
 
 const pct = (v: number) => Math.round(v * 100);
 
-export default function SettingsMenu() {
+export default function SettingsMenu({ previewHref, navigate }: {
+  previewHref: string;
+  navigate: (event: { preventDefault: () => void }, href: string) => void;
+}) {
   const btnRef = useRef<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<View>("root");
@@ -103,6 +106,16 @@ export default function SettingsMenu() {
         {view === "root" && (
           <div className="py-1">
             <p className="px-3 py-2 text-2xs text-muted">Settings</p>
+            <Link
+              href={previewHref}
+              prefetch={false}
+              onNavigate={(event) => navigate(event, previewHref)}
+              onClick={() => setOpen(false)}
+              className="block px-3 py-2.5 hover:bg-panel2"
+            >
+              <span className="block text-sm text-ink">Try the Video studio preview</span>
+              <span className="block text-2xs text-muted">Compare three layouts with this project</span>
+            </Link>
             <button
               type="button"
               onClick={() => setView("notifications")}

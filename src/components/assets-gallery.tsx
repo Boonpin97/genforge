@@ -25,7 +25,7 @@ const MIN_COL_PX: Record<ThumbSize, number> = {
   small: 140,
 };
 
-function TileVideo({ src }: { src?: string }) {
+export function TileVideo({ src }: { src?: string }) {
   const ref = useRef<HTMLVideoElement>(null);
   const [near, setNear] = useState(false);
   useEffect(() => {

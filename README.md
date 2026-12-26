@@ -6,6 +6,16 @@ It is designed as an all-in-one, story-to-video workspace in the spirit of OpenA
 
 ![GENFORGE studio — Video · Wan3.0 tab with prompt, reference media, and output settings](public/screenshot.png)
 
+## Video studio preview
+
+Classic stays at `/` and `/p/<projectId>`. On the redesign branch, open [Video studio preview](http://localhost:3001/preview) or select **Try the Video studio preview** in the project’s Settings menu on port 3001. Use **Classic** to return to the same project. The preview remembers your last layout on this browser and port.
+
+- **Focus** centers the prompt and keeps references and output settings collapsible.
+- **Workspace** keeps results, the composer and output controls side by side on wide screens. Drag either divider or use its arrow keys.
+- **Gallery** gives most of the screen to media. Minimize the composer to browse, then open a result to play it, reuse its settings or attach it as a reference.
+
+All three layouts share one video draft and job list. **The preview uses your live projects, saved prompts, uploads and provider credits.** Switch layouts using the top bar. Use Classic for deletion, project management and the other generation tools. Drafts are local to a browser tab and port. Switching between ports only shares saved server data.
+
 ## What it does
 
 - Create separate projects for a shoot, client, or campaign. Each project keeps its generated assets, storyboards, characters, and uploads together. Deleting a project only makes its contents unassigned; it does not delete their files.

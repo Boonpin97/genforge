@@ -1,7 +1,7 @@
 "use client";
 
 import { soon } from "@/lib/soon";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import DropZone, {
@@ -348,7 +348,25 @@ async function fromDraftItem(
   };
 }
 
+export type VideoSections = {
+  prompt: ReactNode;
+  references: ReactNode;
+  settings: ReactNode;
+  actions: ReactNode;
+  undo: ReactNode;
+  notices: string[];
+  model: string;
+  resolution: string;
+  ratio: string;
+  duration: string;
+  referenceCount: number;
+  addAsset: (data: AssetDropData) => void;
+  addFiles: (files: File[]) => void;
+};
+
 export default function VideoPanel({
+  renderLayout,
+  draftSaveRef,
   onSubmit,
   promptInjection,
   onSavePrompt,
@@ -364,6 +382,8 @@ export default function VideoPanel({
   onSavePrompt?: (text: string) => Promise<boolean>;
   reuse: { settings: VideoSettings; nonce: number; characterIds?: string[] } | null;
   active?: boolean;
+  renderLayout?: (sections: VideoSections) => ReactNode;
+  draftSaveRef: React.RefObject<(() => Promise<void>) | null>;
   projectId: string | null;
   models: PublicVideoModel[];
   defaultModel?: string;
@@ -868,7 +888,8 @@ export default function VideoPanel({
     if (!promptInjection || promptInjection.nonce === promptRef.current) return;
     promptRef.current = promptInjection.nonce;
     setPrompt(promptInjection.text);
-  }, [promptInjection]);
+    if (renderLayout) setPromptTab("prompt");
+  }, [promptInjection, renderLayout]);
 
   async function savePrompt() {
     if (!onSavePrompt) return;
@@ -1116,7 +1137,7 @@ export default function VideoPanel({
   useEffect(() => {
     if (draftReady.current !== draftId) return;
     const seq = ++draftSeq.current;
-    const timer = window.setTimeout(async () => {
+    const save = async () => {
       const [list, ff, lf, sv] = await Promise.all([
         Promise.all(items.map(toDraftItem)),
         toDraftItem(firstFrame),
@@ -1151,9 +1172,22 @@ export default function VideoPanel({
         sourceVideo: sv,
       };
       writeDraft(draftId, value);
-    }, 400);
-    return () => window.clearTimeout(timer);
+    };
+    let writing: Promise<void> | undefined;
+    const flush = () => {
+      writing ??= save().finally(() => {
+        if (draftSaveRef.current === flush) draftSaveRef.current = null;
+      });
+      return writing;
+    };
+    draftSaveRef.current = flush;
+    const timer = window.setTimeout(flush, 400);
+    return () => {
+      window.clearTimeout(timer);
+      if (draftSaveRef.current === flush) draftSaveRef.current = null;
+    };
   }, [
+    draftSaveRef,
     draftId,
     prompt,
     rewrote,
@@ -2499,9 +2533,7 @@ export default function VideoPanel({
     return () => window.removeEventListener("keydown", onKey);
   }, [shortPromptWarn]);
 
-  return (
-    <div className="flex flex-col gap-4">
-      {undoReuse && (
+  const undo = undoReuse && (
         <div
           className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line bg-panel2 px-3 py-1.5"
           aria-live="polite"
@@ -2516,7 +2548,8 @@ export default function VideoPanel({
             Dismiss
           </Btn>
         </div>
-      )}
+      );
+  const promptPanel = (
       <Panel title="Prompt" step="01">
         <div className="flex items-center gap-2 mb-2.5">
           <div className="flex-1 min-w-0">
@@ -2654,29 +2687,31 @@ export default function VideoPanel({
         )}
       </Panel>
 
-      <DropArea
-        onFiles={(files) => {
-          if (editMode) {
-            const isVid = (f: File) => f.type.startsWith("video/") || VIDEO_FILE.test(f.name);
-            const vid = files.find(isVid);
-            if (vid) void setSourceFromFile(vid);
-            const rest = files.filter((f) => !isVid(f));
-            if (rest.length) void handleFiles(rest);
-            return;
-          }
-          if (!frameMode) return void handleFiles(files);
-          const slot = freeFrameSlot();
-          if (slot && files[0]) void setFrameFromFile(slot, files[0]);
-        }}
-        onAssetDrop={(d) => {
-          if (editMode && d.kind === "video") return void setSourceFromAsset(d);
-          if (!frameMode) return void handleAssetDrop(d);
-          const slot = freeFrameSlot();
-          if (slot) void setFrameFromAsset(slot, d);
-        }}
-      
-        className="rounded-lg"
-      >
+  );
+
+  function addFiles(files: File[]) {
+    if (editMode) {
+      const isVid = (f: File) => f.type.startsWith("video/") || VIDEO_FILE.test(f.name);
+      const vid = files.find(isVid);
+      if (vid) void setSourceFromFile(vid);
+      const rest = files.filter((f) => !isVid(f));
+      if (rest.length) void handleFiles(rest);
+      return;
+    }
+    if (!frameMode) return void handleFiles(files);
+    const slot = freeFrameSlot();
+    if (slot && files[0]) void setFrameFromFile(slot, files[0]);
+  }
+
+  function addAsset(d: AssetDropData) {
+    if (editMode && d.kind === "video") return void setSourceFromAsset(d);
+    if (!frameMode) return void handleAssetDrop(d);
+    const slot = freeFrameSlot();
+    if (slot) void setFrameFromAsset(slot, d);
+  }
+
+  const references = (
+      <DropArea onFiles={addFiles} onAssetDrop={addAsset} className="rounded-lg">
       <Panel title={frameMode ? "First / last frame" : "Reference media"} step="02">
         {(showFrameMode || style) && (
           <div className="mb-3">
@@ -2714,7 +2749,7 @@ export default function VideoPanel({
           </div>
         )}
 
-        {notices.length > 0 && (
+        {!renderLayout && notices.length > 0 && (
           <div className="mb-3 space-y-1">
             {notices.map((n, i) => (
               <p key={i} className="text-xs text-warn">
@@ -3065,7 +3100,9 @@ export default function VideoPanel({
         )}
       </Panel>
       </DropArea>
+  );
 
+  const settingsPanel = (
       <Panel title="Output settings" step="03">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Field label="Model" hint={entry ? undefined : "none enabled"}>
@@ -3261,7 +3298,9 @@ export default function VideoPanel({
         </div>
       </Panel>
 
-      {shortPromptWarn &&
+  );
+
+  const warning = shortPromptWarn &&
         mounted &&
         createPortal(
           <div
@@ -3327,8 +3366,9 @@ export default function VideoPanel({
             </div>
           </div>,
           document.body
-        )}
+        );
 
+  const actions = (
       <div className="flex gap-2">
       <Btn
         onClick={() => void handleSubmit()}
@@ -3378,6 +3418,40 @@ export default function VideoPanel({
         </Btn>
       )}
       </div>
+  );
+
+  if (renderLayout) {
+    return (
+      <>
+        {renderLayout({
+          prompt: promptPanel,
+          references,
+          settings: settingsPanel,
+          actions,
+          undo,
+          notices,
+          model: entry?.label ?? "Choose model",
+          resolution,
+          ratio: task === "generate" ? ratio : "Source",
+          duration: task === "edit" ? "Original" : smartOn ? "Smart" : `${duration}s`,
+          referenceCount: frameMode
+            ? Number(!!firstFrame) + Number(!!lastFrame)
+            : items.length + Number(editMode && !!sourceVideo),
+          addAsset,
+          addFiles,
+        })}
+        {warning}
+      </>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-4">
+      {undo}
+      {promptPanel}
+      {references}
+      {settingsPanel}
+      {warning}
+      {actions}
     </div>
   );
 }

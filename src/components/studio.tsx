@@ -9,7 +9,8 @@ import {
   type CSSProperties,
 } from "react";
 import Link from "next/link";
-import VideoPanel, { type VideoSubmitPayload } from "./video-panel";
+import { useRouter } from "next/navigation";
+import VideoPanel, { type VideoSections, type VideoSubmitPayload } from "./video-panel";
 import ImagePanel, { type ImageSubmitPayload } from "./image-panel";
 import CharactersPanel from "./characters-panel";
 import SettingsMenu from "./settings-menu";
@@ -43,6 +44,7 @@ import type {
 } from "@/lib/types";
 
 type Tab = "video" | "image" | "characters" | "director" | "analytics";
+type AssetPane = "generated" | "uploaded" | "prompts";
 
 let attachNonce = 0;
 
@@ -162,12 +164,35 @@ function apiError(data: unknown, status: number): ApiError {
   };
 }
 
+export type VideoWorkspace = {
+  projectId: string | null;
+  projectName: string;
+  gallery: TaskRecord[];
+  activeCount: number;
+  configured: boolean | null;
+  banner: string | null;
+  dismissBanner: () => void;
+  assetPane: AssetPane;
+  setAssetPane: (pane: AssetPane) => void;
+  navigate: (event: { preventDefault: () => void }, href: string) => void;
+  uploadsNonce: number;
+  promptsNonce: number;
+  onUsePrompt: (text: string) => void;
+  onReuse: (task: TaskRecord) => Promise<void>;
+  onEditVideo: (src: EditVideoSource) => void;
+  onStopRetry: (task: TaskRecord) => Promise<void>;
+  onUploaded: () => void;
+  form: VideoSections;
+};
+
 export default function Studio({
   projectId,
   projectName,
+  renderVideo,
 }: {
   projectId: string | null;
   projectName?: string;
+  renderVideo?: (workspace: VideoWorkspace) => React.ReactNode;
 }) {
   const [tab, setTab] = useState<Tab>("video");
   const [tasks, setTasks] = useState<TaskRecord[]>([]);
@@ -194,9 +219,7 @@ export default function Studio({
     nonce: number;
   } | null>(null);
   const [split, setSplit] = useState(45);
-  const [assetPane, setAssetPane] = useState<
-    "generated" | "uploaded" | "prompts"
-  >("generated");
+  const [assetPane, setAssetPane] = useState<AssetPane>("generated");
   const [directorSlot, setDirectorSlot] = useState<HTMLDivElement | null>(null);
   const [uploadsNonce, setUploadsNonce] = useState(0);
   const [promptsNonce, setPromptsNonce] = useState(0);
@@ -212,14 +235,23 @@ export default function Studio({
   const mainRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
   const alertedRef = useRef<Set<string>>(new Set());
+  const draftSaveRef = useRef<(() => Promise<void>) | null>(null);
+  const router = useRouter();
+  const navigate: VideoWorkspace["navigate"] = (event, href) => {
+    const save = draftSaveRef.current;
+    if (!save) return;
+    event.preventDefault();
+    void save().then(() => router.push(href));
+  };
 
   useEffect(() => {
+    if (renderVideo) return;
     const raf = requestAnimationFrame(() => {
       const v = Number(localStorage.getItem("genforge.split"));
       if (v >= 25 && v <= 78) setSplit(v);
     });
     return () => cancelAnimationFrame(raf);
-  }, []);
+  }, [renderVideo]);
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
@@ -275,10 +307,11 @@ export default function Studio({
   }, [projectId]);
 
   useEffect(() => {
+    if (renderVideo) return;
     try {
       localStorage.setItem("genforge.split", String(Math.round(split)));
     } catch {}
-  }, [split]);
+  }, [split, renderVideo]);
 
   function onDividerDown(e: React.PointerEvent<HTMLDivElement>) {
     e.preventDefault();
@@ -378,7 +411,7 @@ export default function Studio({
     setBanner("Settings reused — review prompt and references, then generate again");
   }, []);
 
-  const usePrompt = useCallback((target: "video" | "image", text: string) => {
+  const loadPrompt = useCallback((target: "video" | "image", text: string) => {
     const nonce = ++attachNonce;
     if (target === "video") {
       setVideoPrompt({ text, nonce });
@@ -1236,6 +1269,43 @@ export default function Studio({
     (t) => t.status === "queued" || t.status === "running" || t.status === "submitting"
   ).length;
 
+  const videoPanel = (
+    <VideoPanel
+      draftSaveRef={draftSaveRef}
+      onSubmit={submitVideo}
+      promptInjection={videoPrompt}
+      onSavePrompt={(text) => savePrompt("video", text)}
+      reuse={videoReuse}
+      projectId={projectId}
+      models={videoModels}
+      defaultModel={defaults.video}
+      editSource={videoEditSource}
+      active={tab === "video"}
+      renderLayout={renderVideo && ((form) => renderVideo({
+        projectId,
+        projectName: projectName ?? "Unassigned",
+        gallery,
+        activeCount,
+        configured,
+        banner: banner || pasteNote,
+        dismissBanner: () => { setBanner(null); setPasteNote(null); },
+        assetPane,
+        setAssetPane,
+        navigate,
+        uploadsNonce,
+        promptsNonce,
+        onUsePrompt: (text) => loadPrompt("video", text),
+        onReuse: reuseSettings,
+        onEditVideo: editVideo,
+        onStopRetry: stopRetry,
+        onUploaded: () => setUploadsNonce((n) => n + 1),
+        form,
+      }))}
+    />
+  );
+
+  if (renderVideo) return videoPanel;
+
   return (
     <div className="flex flex-col min-h-screen lg:h-screen lg:overflow-hidden">
       <header className="border-b border-line bg-panel/80 backdrop-blur sticky top-0 z-20 lg:shrink-0">
@@ -1293,7 +1363,7 @@ export default function Studio({
                 {sessionCost ? formatSGD(sessionCost) : "S$0"}
               </span>
             </span>
-            <SettingsMenu />
+            <SettingsMenu previewHref={`/preview/${projectId ?? "none"}`} navigate={navigate} />
           </div>
         </div>
       </header>
@@ -1353,17 +1423,7 @@ export default function Studio({
           </div>
 
           <div className={tab === "video" ? "block" : "hidden"}>
-            <VideoPanel
-              onSubmit={submitVideo}
-              promptInjection={videoPrompt}
-              onSavePrompt={(text) => savePrompt("video", text)}
-              reuse={videoReuse}
-              projectId={projectId}
-              models={videoModels}
-              defaultModel={defaults.video}
-              editSource={videoEditSource}
-              active={tab === "video"}
-            />
+            {videoPanel}
           </div>
           <div className={tab === "image" ? "block" : "hidden"}>
             <ImagePanel
@@ -1463,7 +1523,7 @@ export default function Studio({
                 <div className="max-h-[calc(100vh-140px)] lg:max-h-none lg:flex-1 lg:min-h-0 overflow-y-auto pr-1 overscroll-contain">
                   <PromptsGallery
                     projectId={projectId}
-                    onUse={usePrompt}
+                    onUse={loadPrompt}
                     reloadNonce={promptsNonce}
                   />
                 </div>
