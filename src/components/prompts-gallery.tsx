@@ -1,7 +1,8 @@
 "use client";
 
 import { unlockHeaders } from "@/lib/unlock-client";
-import { useCallback, useEffect, useState } from "react";
+import { defaultPromptTitle, MAX_TITLE_CHARS } from "@/lib/prompt-title";
+import { useEffect, useRef, useState } from "react";
 import { Btn, IconBtn, RelocateSelect, Seg, TextArea, TextInput } from "./ui";
 import type { PromptKind, SavedPrompt } from "@/lib/types";
 
@@ -17,6 +18,12 @@ const KIND_STYLE: Record<PromptKind, string> = {
   any: "text-muted bg-line/60",
 };
 
+function displayTitle(prompt: SavedPrompt) {
+  return prompt.title === defaultPromptTitle(prompt.text)
+    ? `Saved ${new Date(prompt.createdAt).toLocaleString()}`
+    : prompt.title;
+}
+
 export default function PromptsGallery({
   projectId,
   onUse,
@@ -26,8 +33,9 @@ export default function PromptsGallery({
   onUse: (target: "video" | "image", text: string) => void;
   reloadNonce?: number;
 }) {
-  const projectQs = projectId === null ? "none" : projectId;
-  const [scope, setScope] = useState<"project" | "all">("project");
+  const [revision, setRevision] = useState(0);
+  const [preview, setPreview] = useState<SavedPrompt | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
   const [items, setItems] = useState<SavedPrompt[]>([]);
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -39,25 +47,16 @@ export default function PromptsGallery({
   const [draftKind, setDraftKind] = useState<PromptKind>("any");
   const [busy, setBusy] = useState(false);
 
-  const refresh = useCallback(async () => {
-    try {
-      const qs = scope === "all" ? "" : `?project=${projectQs}`;
-      const res = await fetch(`/api/prompts${qs}`);
-      const data = await res.json();
-      setItems(Array.isArray(data.prompts) ? data.prompts : []);
-    } catch {
-      setNotice("Could not load saved prompts");
-    } finally {
-      setLoaded(true);
-    }
-  }, [projectQs, scope]);
+  useEffect(() => {
+    if (preview) dialog.current?.showModal();
+  }, [preview]);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const qs = scope === "all" ? "" : `?project=${projectQs}`;
-        const res = await fetch(`/api/prompts${qs}`);
+        const res = await fetch("/api/prompts");
+        if (!res.ok) throw new Error();
         const data = await res.json();
         if (cancelled) return;
         setItems(Array.isArray(data.prompts) ? data.prompts : []);
@@ -69,7 +68,7 @@ export default function PromptsGallery({
     return () => {
       cancelled = true;
     };
-  }, [projectQs, scope, reloadNonce]);
+  }, [revision, reloadNonce]);
 
   useEffect(() => {
     fetch("/api/projects", { headers: unlockHeaders() })
@@ -98,7 +97,7 @@ export default function PromptsGallery({
     setNotice(null);
     setComposing(true);
     setEditingId(p.id);
-    setDraftTitle(p.title);
+    setDraftTitle(p.title === defaultPromptTitle(p.text) ? "" : p.title);
     setDraftText(p.text);
     setDraftKind(p.kind);
   }
@@ -135,7 +134,7 @@ export default function PromptsGallery({
         return;
       }
       resetDraft();
-      await refresh();
+      setRevision((n) => n + 1);
     } catch (e) {
       setNotice(e instanceof Error ? e.message : "Could not save the prompt");
     } finally {
@@ -161,7 +160,7 @@ export default function PromptsGallery({
         setNotice(`Could not ${action} this prompt`);
         return;
       }
-      await refresh();
+      setRevision((n) => n + 1);
     } catch {
       setNotice(`Could not ${action} this prompt`);
     }
@@ -172,7 +171,7 @@ export default function PromptsGallery({
     try {
       await fetch(`/api/prompts/${p.id}`, { method: "DELETE" });
     } catch {
-      void refresh();
+      setRevision((n) => n + 1);
     }
   }
 
@@ -181,31 +180,19 @@ export default function PromptsGallery({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-2 flex-wrap">
-        <div className="w-56">
-          <Seg
-            value={scope}
-            onChange={setScope}
-            options={[
-              { value: "project", label: "This project" },
-              { value: "all", label: "All projects" },
-            ]}
-          />
-        </div>
-        {!composing && (
-          <Btn
-            size="sm"
-            variant="ghost"
-            className="ml-auto"
-            onClick={() => {
-              resetDraft();
-              setComposing(true);
-            }}
-          >
-            + New prompt
-          </Btn>
-        )}
-      </div>
+      {!composing && (
+        <Btn
+          size="sm"
+          variant="ghost"
+          className="self-end"
+          onClick={() => {
+            resetDraft();
+            setComposing(true);
+          }}
+        >
+          + New prompt
+        </Btn>
+      )}
 
       {notice && (
         <p className="text-xs text-warn" role="alert">
@@ -218,8 +205,8 @@ export default function PromptsGallery({
           <TextInput
             value={draftTitle}
             onChange={(e) => setDraftTitle(e.target.value)}
-            maxLength={80}
-            placeholder="Name it, or leave blank to use the first line"
+            maxLength={MAX_TITLE_CHARS}
+            placeholder="Name it, or leave blank to show the save date"
           />
           <TextArea
             value={draftText}
@@ -255,7 +242,7 @@ export default function PromptsGallery({
       {loaded && items.length === 0 && !composing && (
         <div className="border border-dashed border-line rounded-lg px-6 py-12 text-center">
           <p className="text-sm font-medium text-ink mb-1.5">
-            No saved prompts{scope === "project" ? " in this project" : ""}
+            No saved prompts
           </p>
           <p className="text-xs text-muted max-w-[44ch] mx-auto">
             Save a prompt from the Video or Image tab with the bookmark button, or
@@ -271,22 +258,20 @@ export default function PromptsGallery({
             className="border border-line bg-panel rounded-lg p-3 animate-rise group"
           >
             <div className="flex items-center gap-2">
-              <p className="font-semibold text-sm text-ink truncate">{p.title}</p>
+              <p className="font-semibold text-sm text-ink truncate">{displayTitle(p)}</p>
               <span
                 className={`shrink-0 text-2xs font-medium rounded-full px-2 py-0.5 ${KIND_STYLE[p.kind]}`}
               >
                 {KIND_LABEL[p.kind]}
               </span>
-              {scope === "all" && (
-                <span className="ml-auto shrink-0 text-2xs text-muted truncate max-w-[40%]">
-                  {projectName(p.projectId)}
-                </span>
-              )}
+              <span className="ml-auto shrink-0 text-2xs text-muted truncate max-w-[40%]">
+                {projectName(p.projectId)}
+              </span>
             </div>
-            <p className="text-xs text-muted line-clamp-3 mt-1.5 whitespace-pre-wrap">
-              {p.text}
-            </p>
             <div className="flex items-center gap-1.5 mt-2.5 flex-wrap">
+              <Btn size="sm" variant="ghost" onClick={() => setPreview(p)}>
+                View prompt
+              </Btn>
               {p.kind !== "image" && (
                 <button
                   type="button"
@@ -338,6 +323,32 @@ export default function PromptsGallery({
           </div>
         ))}
       </div>
+
+      {preview && (
+        <dialog
+          ref={dialog}
+          aria-labelledby="prompt-preview-title"
+          onClose={() => setPreview(null)}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) event.currentTarget.close();
+          }}
+          className="m-auto w-[calc(100%-2rem)] max-w-2xl rounded-lg border border-line bg-panel text-ink shadow-pop backdrop:bg-black/70"
+        >
+          <div className="flex max-h-[80dvh] flex-col">
+            <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+              <h2 id="prompt-preview-title" className="truncate text-md font-semibold">
+                {displayTitle(preview)}
+              </h2>
+              <Btn size="sm" variant="ghost" onClick={() => dialog.current?.close()}>
+                Close
+              </Btn>
+            </div>
+            <p className="overflow-y-auto overscroll-contain whitespace-pre-wrap wrap-anywhere p-4 text-sm leading-relaxed">
+              {preview.text}
+            </p>
+          </div>
+        </dialog>
+      )}
     </div>
   );
 }

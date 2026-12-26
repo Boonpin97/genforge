@@ -1,6 +1,7 @@
 import path from "path";
 import { randomUUID } from "crypto";
 import { readJsonArray, withFileLock, writeJsonAtomic } from "./json-file";
+import { defaultPromptTitle, MAX_TITLE_CHARS } from "./prompt-title";
 import type { PromptKind, SavedPrompt } from "./types";
 
 const DATA_DIR = path.join(process.cwd(), "data", "prompts");
@@ -8,7 +9,6 @@ const INDEX_FILE = path.join(DATA_DIR, "index.json");
 const ID_RE = /^[0-9a-f-]{36}$/i;
 
 export const MAX_PROMPT_CHARS = 20000;
-export const MAX_TITLE_CHARS = 80;
 
 const KINDS: PromptKind[] = ["video", "image", "any"];
 
@@ -26,11 +26,6 @@ function writeIndex(list: SavedPrompt[]): Promise<void> {
 
 function locked<T>(fn: () => Promise<T>): Promise<T> {
   return withFileLock(INDEX_FILE, fn);
-}
-
-function titleFrom(text: string): string {
-  const firstLine = text.trim().split(/\r?\n/)[0] || "";
-  return firstLine.slice(0, MAX_TITLE_CHARS) || "Untitled prompt";
 }
 
 export async function listPrompts(
@@ -57,7 +52,7 @@ export async function createPrompt(input: {
   const prompt: SavedPrompt = {
     id: randomUUID(),
     text,
-    title: (input.title || "").trim().slice(0, MAX_TITLE_CHARS) || titleFrom(text),
+    title: (input.title || "").trim().slice(0, MAX_TITLE_CHARS) || defaultPromptTitle(text),
     kind: normalizeKind(input.kind),
     projectId: input.projectId ?? null,
     createdAt: Date.now(),
@@ -86,7 +81,7 @@ export async function updatePrompt(
     }
     if (input.title !== undefined)
       rec.title =
-        input.title.trim().slice(0, MAX_TITLE_CHARS) || titleFrom(rec.text);
+        input.title.trim().slice(0, MAX_TITLE_CHARS) || defaultPromptTitle(rec.text);
     if (input.kind !== undefined) rec.kind = normalizeKind(input.kind);
     rec.updatedAt = Date.now();
     await writeIndex(list);
