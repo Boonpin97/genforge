@@ -76,12 +76,6 @@ function makeChip(token: string, thumb?: string, text?: string): HTMLElement {
 
 const ZWSP = "\u200B";
 
-function visibleLen(raw: string): number {
-  let n = 0;
-  for (const ch of raw) if (ch !== ZWSP) n++;
-  return n;
-}
-
 function rawOffset(raw: string, k: number): number {
   let i = 0;
   let c = 0;
@@ -121,7 +115,7 @@ function scan(root: Node, anchor?: { node: Node; offset: number } | null): Scan 
         const raw = n.nodeValue || "";
         const s = raw.includes(ZWSP) ? raw.split(ZWSP).join("") : raw;
         if (anchor && anchor.node === n)
-          hit(text.length + visibleLen(raw.slice(0, anchor.offset)));
+          hit(text.length + raw.slice(0, anchor.offset).replaceAll(ZWSP, "").length);
         segs.push({ node: n, start: text.length, len: s.length, raw });
         text += s;
         if (s.length) seen = true;
@@ -182,17 +176,6 @@ function toDom(s: Scan, target: number): [Node, number] | null {
   for (const p of s.points)
     if (p.pos <= target && (!pt || p.pos >= pt.pos)) pt = p;
   return pt ? [pt.node, pt.offset] : null;
-}
-
-function normalizeCR(root: Node) {
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  const hits: Text[] = [];
-  let n = walker.nextNode();
-  while (n) {
-    if ((n.nodeValue || "").includes("\r")) hits.push(n as Text);
-    n = walker.nextNode();
-  }
-  for (const t of hits) t.nodeValue = (t.nodeValue || "").replace(/\r\n?/g, "\n");
 }
 
 export default function MentionTextArea({
@@ -553,17 +536,6 @@ export default function MentionTextArea({
     return scan(root, anchor);
   }
 
-  function selectionSpan(): number {
-    const root = ref.current;
-    const sel = window.getSelection();
-    if (!root || !sel || !sel.rangeCount) return 0;
-    const r = sel.getRangeAt(0);
-    if (r.collapsed || !root.contains(r.startContainer)) return 0;
-    const a = scan(root, { node: r.startContainer, offset: r.startOffset }).caret;
-    const b = scan(root, { node: r.endContainer, offset: r.endOffset }).caret;
-    return a >= 0 && b >= 0 ? Math.abs(b - a) : 0;
-  }
-
   function overLimit(s: Scan): boolean {
     const prev = lastEmit.current;
     if (!maxLength || s.text.length <= maxLength) return false;
@@ -703,11 +675,7 @@ export default function MentionTextArea({
     e.stopPropagation();
     const src = dragSrc.current;
     dragSrc.current = null;
-    const raw = e.dataTransfer
-      .getData("text/plain")
-      .replace(/\r\n?/g, "\n")
-      .split(ZWSP)
-      .join("");
+    const raw = e.dataTransfer.getData("text/plain");
     const root = ref.current;
     if (!raw || !root) return;
     const prev = serialize(root);
@@ -723,7 +691,13 @@ export default function MentionTextArea({
       base = prev.slice(0, src.a) + prev.slice(src.b);
       if (pos > src.b) pos -= src.b - src.a;
     }
-    let text = raw;
+    insertPlainText(prev, base, pos, raw);
+  }
+
+  function insertPlainText(prev: string, base: string, pos: number, raw: string) {
+    const root = ref.current;
+    let text = raw.replace(/\r\n?/g, "\n").replaceAll(ZWSP, "");
+    if (!root || !text) return;
     if (maxLength) {
       const room = maxLength - base.length;
       if (room <= 0) return;
@@ -908,37 +882,20 @@ export default function MentionTextArea({
         }}
         onPaste={(e) => {
           e.preventDefault();
-          let text = e.clipboardData
-            .getData("text/plain")
-            .replace(/\r\n?/g, "\n");
-          if (!text) return;
           const root = ref.current;
-          if (!root) return;
-          const prev = serialize(root);
-          if (maxLength) {
-            const room = maxLength - prev.length + selectionSpan();
-            if (room <= 0) return;
-            if (text.length > room) text = text.slice(0, room);
-          }
-          commit();
-          document.execCommand("insertText", false, text);
-          requestAnimationFrame(() => {
-            const el = ref.current;
-            if (!el) return;
-            normalizeCR(el);
-            const s = readScan();
-            if (!s) return;
-            const pos = s.caret;
-            renderText(s.text);
-            lastEmit.current = s.text;
-            onChange(s.text);
-            if (pos >= 0) {
-              setCaret(pos);
-              caretIntoView();
-            }
-            commit();
-            announceNames(prev, s.text);
+          const sel = window.getSelection();
+          const text = e.clipboardData.getData("text/plain");
+          if (!root || !text || !sel?.rangeCount) return;
+          const range = sel.getRangeAt(0);
+          if (!root.contains(range.commonAncestorContainer)) return;
+          // Range endpoints are ordered even when the user selected backwards.
+          const { text: prev, caret: start } = scan(root, {
+            node: range.startContainer,
+            offset: range.startOffset,
           });
+          const end = range.collapsed ? start : offsetOf(range.endContainer, range.endOffset);
+          if (start < 0 || end < start) return;
+          insertPlainText(prev, prev.slice(0, start) + prev.slice(end), start, text);
         }}
         onKeyDown={(e) => {
           if ((e.nativeEvent as KeyboardEvent).isComposing || e.keyCode === 229)

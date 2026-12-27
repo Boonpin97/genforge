@@ -73,11 +73,15 @@ async function seed(): Promise<void> {
   ]);
 }
 
+export async function listProjectEntries(includeHidden = false): Promise<Project[]> {
+  return (await readIndex()).filter((p) => includeHidden || !p.hidden);
+}
+
 export async function listProjects(includeHidden = false): Promise<
   (Project & { counts: ProjectCounts; unassigned?: undefined })[]
 > {
   await ensureSeed();
-  const list = (await readIndex()).filter((p) => includeHidden || !p.hidden);
+  const list = await listProjectEntries(includeHidden);
   const [assets, scripts, chars, uploads, prompts] = await Promise.all([
     listAssets(),
     listDirectorScripts(undefined, 100000),

@@ -8,7 +8,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
 import MentionTextArea from "./mention-textarea";
 import Link from "next/link";
 import { Btn, ErrorBox, Field, Panel, Seg, Select, Toggle } from "./ui";
@@ -102,8 +101,8 @@ export default function DirectorPanel({
 }: {
   active: boolean;
   draftSaveRef: DraftSaveRef;
-  renderLayout?: (sections: DirectorSections) => React.ReactNode;
-  slot?: HTMLElement | null;
+  renderLayout: (sections: DirectorSections) => React.ReactNode;
+  slot: HTMLElement | null;
   projectId: string | null;
   models: PublicTextModel[];
   defaultModel?: string;
@@ -499,10 +498,7 @@ export default function DirectorPanel({
               }`}
             >
               <span className="shrink-0 text-accent">＋</span>
-              <span className="truncate flex-1">
-                New storyboard
-                {creating && !renderLayout ? " — write the premise below" : ""}
-              </span>
+              <span className="truncate flex-1">New storyboard</span>
             </button>
             {history.map((h) => {
               const on = activeScript?.id === h.id;
@@ -732,7 +728,6 @@ export default function DirectorPanel({
   const scriptPane = (
     <div className="flex flex-col gap-4">
       {progress}
-      {!renderLayout && versions}
       {storyboard}
     </div>
   );
@@ -821,7 +816,7 @@ export default function DirectorPanel({
       </Panel>
   );
   const actions = (
-      <Panel title={renderLayout ? "Writing settings" : "Action"} step="03">
+      <Panel title="Writing settings" step="03">
         <Field label="Writer model">
           {models.length > 0 && models.length <= 3 ? (
             <Seg
@@ -837,7 +832,7 @@ export default function DirectorPanel({
             />
           ) : (
             <Link
-              href={renderLayout ? "/preview/models" : "/models"}
+              href="/models"
               className="flex items-center h-9 px-3 rounded-md border border-line bg-panel2 text-sm text-accent hover:bg-panel2/70"
             >
               Enable a writing model on the Models page
@@ -877,16 +872,7 @@ export default function DirectorPanel({
         />
       );
 
-  if (renderLayout) return renderLayout({
+  return renderLayout({
     history: versions, script: scriptPane, premise: premisePanel, cast, actions, error: failure,
   });
-  return (
-    <div className="flex flex-col gap-4">
-      {premisePanel}
-      {cast}
-      {actions}
-      {failure}
-      {slot ? createPortal(scriptPane, slot) : current ? scriptPane : null}
-    </div>
-  );
 }

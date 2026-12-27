@@ -20,6 +20,7 @@ import {
   TextInput,
 } from "./ui";
 import ImageViewer, { type ViewerImage } from "./image-viewer";
+import CharacterCopyDialog from "./character-copy-dialog";
 import type { Character } from "@/lib/types";
 import {
   activeLook,
@@ -35,22 +36,10 @@ const MAX_LOOKS = 12;
 
 type PendingImage = { file: File; url: string };
 
-export type CharacterSections = {
-  list: React.ReactNode;
-  editor: React.ReactNode;
-  addAsset: (asset: AssetDropData) => void;
-  addFiles: (files: File[]) => void;
-};
-
-export default function CharactersPanel({
-  projectId,
-  renderLayout,
-}: {
-  projectId: string | null;
-  renderLayout?: (sections: CharacterSections) => React.ReactNode;
-}) {
+export default function CharactersPanel({ projectId }: { projectId: string | null }) {
   const projectQs = projectId === null ? "none" : projectId;
   const [characters, setCharacters] = useState<Character[]>([]);
+  const [picking, setPicking] = useState(false);
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -523,7 +512,15 @@ export default function CharactersPanel({
   const editingActiveId = editingChar ? activeLook(editingChar).id : null;
 
   const editor = (
-      <Panel title={editingId ? "Edit character" : "New character"} step={editingId ? "✎" : "+"}>
+      <Panel
+        title={editingId ? "Edit character" : "New character"}
+        step={editingId ? "✎" : "+"}
+        action={
+          <Btn size="sm" variant="ghost" onClick={() => setPicking(true)} disabled={busy}>
+            <span aria-hidden className="text-accent">+</span> Add from project
+          </Btn>
+        }
+      >
         {editingId && (
           <div className="mb-4 flex items-center justify-between border border-accent/40 bg-accent/5 rounded-md px-3 py-2">
             <span className="text-xs font-medium text-ink">
@@ -835,7 +832,7 @@ export default function CharactersPanel({
         )}
         {characters.length === 0 ? (
           <p className="text-sm text-muted py-4 text-center">
-            {renderLayout ? "Use New character to add your first character." : "No characters yet — create one above."}
+            No saved characters yet.
           </p>
         ) : (
           <div className="flex flex-col gap-2.5">
@@ -972,9 +969,17 @@ export default function CharactersPanel({
   );
   return (
     <>
-      {renderLayout
-        ? renderLayout({ list, editor, addAsset, addFiles: addImages })
-        : <div className="flex flex-col gap-4">{editor}{list}</div>}
+      <div className="flex flex-col gap-4">{editor}{list}</div>
+      {picking && (
+        <CharacterCopyDialog
+          destination={projectQs}
+          onClose={() => setPicking(false)}
+          onCopied={(copy) => {
+            setCharacters(list => [copy, ...list.filter(c => c.id !== copy.id)]);
+            setListNotice({ kind: "ok", msg: `Copied ${copy.name} to this project` });
+          }}
+        />
+      )}
       {viewer && (
         <ImageViewer
           images={viewer.images}

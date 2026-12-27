@@ -11,21 +11,20 @@ export function fmtElapsed(task: TaskRecord, now: number): string {
 }
 
 export function Panel({
-  id,
   title,
   step,
+  action,
   children,
   className = "",
 }: {
-  id?: string;
   title?: string;
   step?: string;
+  action?: ReactNode;
   children: ReactNode;
   className?: string;
 }) {
   return (
     <section
-      id={id}
       className={`border border-line bg-panel rounded-lg shadow-panel ${className}`}
     >
       {title && (
@@ -36,6 +35,7 @@ export function Panel({
             </span>
           )}
           <h2 className="font-semibold text-sm text-ink">{title}</h2>
+          {action && <div className="ml-auto">{action}</div>}
         </header>
       )}
       <div className="p-4">{children}</div>
@@ -256,6 +256,42 @@ export function Btn({
       className={btnClass(variant, size, className)}
     >
       {children}
+    </button>
+  );
+}
+
+export function PromptSaveButton({ prompt, onSave }: {
+  prompt: string;
+  onSave: (text: string) => Promise<boolean>;
+}) {
+  const [state, setState] = useState<"saving" | "ok" | "err" | null>(null);
+  useEffect(() => {
+    if (state !== "ok" && state !== "err") return;
+    const timer = window.setTimeout(() => setState(null), 2500);
+    return () => window.clearTimeout(timer);
+  }, [state]);
+
+  const label = state === "ok" ? "Saved to Prompts" : state === "err" ? "Could not save" :
+    state === "saving" ? "Saving…" : "Save prompt";
+  return (
+    <button
+      type="button"
+      data-save-prompt={state ?? "idle"}
+      title={label}
+      aria-label={label}
+      disabled={!prompt.trim() || state === "saving"}
+      onClick={async () => {
+        setState("saving");
+        setState(await onSave(prompt) ? "ok" : "err");
+      }}
+      className="text-2xs text-muted hover:text-accent disabled:opacity-40 disabled:hover:text-muted transition-colors"
+    >
+      <svg aria-hidden className="hidden" width="16" height="16" viewBox="0 0 24 24"
+        fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d={state === "ok" ? "M4 12l5 5L20 6" : state === "err" ? "M12 5v9m0 4v1" :
+          "M6 3h12a1 1 0 0 1 1 1v17l-7-5-7 5V4a1 1 0 0 1 1-1Z"} />
+      </svg>
+      <span aria-live="polite">{state === "ok" ? "✓ " : !state ? "🔖 " : ""}{label}</span>
     </button>
   );
 }

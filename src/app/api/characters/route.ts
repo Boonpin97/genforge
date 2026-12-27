@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createCharacter, listCharacters, type StoredFile } from "@/lib/characters";
-import { parseProjectParam } from "@/lib/projects";
+import { listProjectEntries, parseProjectParam } from "@/lib/projects";
+import { requestUnlocked } from "@/lib/project-lock";
+import { characterLooks, type CharacterCopySource } from "@/lib/types";
 
 export const maxDuration = 60;
 
@@ -11,6 +13,25 @@ const IMAGE_MIME = /^image\/(png|jpe?g|webp|bmp)$/i;
 const AUDIO_MIME = /^audio\/(wav|x-wav|mpeg|mp3)$/i;
 
 export async function GET(req: NextRequest) {
+  const copyTo = req.nextUrl.searchParams.get("copyTo");
+  if (copyTo) {
+    const projects = await listProjectEntries(await requestUnlocked(req));
+    const names = new Map(projects.map(p => [p.id, p.name]));
+    names.set("none", "Unassigned");
+    names.delete(copyTo);
+    const sources: CharacterCopySource[] = [];
+    for (const c of await listCharacters()) {
+      const projectId = c.projectId ?? "none";
+      const projectName = names.get(projectId);
+      if (!projectName) continue;
+      const { id, name, createdAt, updatedAt, hidden, hasAudio } = c;
+      sources.push({
+        id, name, createdAt, updatedAt, hidden, hasAudio,
+        projectId, projectName, lookCount: characterLooks(c).length,
+      });
+    }
+    return NextResponse.json({ sources }, { headers: { "Cache-Control": "no-store" } });
+  }
   const project = parseProjectParam(req.nextUrl.searchParams.get("project"));
   return NextResponse.json({ characters: await listCharacters(project) });
 }

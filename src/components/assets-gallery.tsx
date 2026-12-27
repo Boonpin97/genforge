@@ -414,6 +414,7 @@ export default function AssetsGallery({
   onUploaded?: () => void;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const backdropClick = useRef(false);
   const [filter, setFilter] = useState<KindFilter>("all");
   const [thumbSize, setThumbSize] = useState<ThumbSize>("medium");
   const [showHidden, setShowHidden] = useState(false);
@@ -700,7 +701,16 @@ export default function AssetsGallery({
       {selected && (
         <div
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-start justify-center p-4 overflow-y-auto"
-          onClick={() => setSelectedId(null)}
+          // A drag across the card edge can produce a click on the backdrop.
+          onPointerDownCapture={(e) => {
+            backdropClick.current = e.target === e.currentTarget;
+          }}
+          onPointerUpCapture={(e) => {
+            if (e.target !== e.currentTarget) backdropClick.current = false;
+          }}
+          onClick={(e) => {
+            if (backdropClick.current && e.target === e.currentTarget) setSelectedId(null);
+          }}
           role="dialog"
           aria-modal="true"
         >

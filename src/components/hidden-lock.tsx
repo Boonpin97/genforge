@@ -2,7 +2,6 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import Studio from "./studio";
 import { Btn, TextInput } from "./ui";
 import {
   getUnlockToken,
@@ -146,7 +145,7 @@ export function LockForm({
 
 export function HiddenProjectGate({ projectId, renderProject }: {
   projectId: string;
-  renderProject?: (name: string) => React.ReactNode;
+  renderProject: (name: string) => React.ReactNode;
 }) {
   const token = useUnlockToken();
   const [project, setProject] = useState<{ id: string; name: string } | null>(null);
@@ -174,7 +173,7 @@ export function HiddenProjectGate({ projectId, renderProject }: {
   }, [token, projectId]);
 
   if (token && project?.id === projectId)
-    return renderProject ? renderProject(project.name) : <Studio projectId={project.id} projectName={project.name} />;
+    return renderProject(project.name);
   if (token && !failed)
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -191,7 +190,7 @@ export function HiddenProjectGate({ projectId, renderProject }: {
         </p>
         <LockForm mode="unlock" submitVariant="primary" onDone={() => setFailed(false)} />
         <Link
-          href={renderProject ? "/preview" : "/"}
+          href="/"
           className="mt-4 inline-block text-sm text-muted hover:text-accent transition-colors"
         >
           Back to projects

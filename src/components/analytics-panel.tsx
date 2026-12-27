@@ -421,29 +421,31 @@ export default function AnalyticsPanel({
             </Chip>
           ))}
         </div>
-        <p className="mt-3 pt-2.5 border-t border-line text-2xs text-muted">
-          Showing{" "}
-          <span className="text-ink font-medium">{filtered.length}</span>{" "}
-          record{filtered.length === 1 ? "" : "s"}
-          {deletedCount > 0 && (
-            <>
-              {" "}
-              (<span className="text-ink">{deletedCount}</span> from deleted
-              assets)
-            </>
-          )}{" "}
-          from{" "}
-          <span className="text-ink">
-            {span
-              ? span.hi - span.lo < 864e5 && range === "today"
-                ? `today, ${fmtDay(span.lo)}`
-                : `${fmtDay(span.lo)} – ${fmtDay(span.hi)}`
-              : range === "all"
-                ? "no records yet"
-                : `${fmtDay(from)} – ${fmtDay(to)}`}
-          </span>{" "}
-          {" "}in <span className="text-ink">{allScope ? "all projects" : "this project"}</span>
-        </p>
+        {loaded && (
+          <p className="mt-3 pt-2.5 border-t border-line text-2xs text-muted">
+            Showing{" "}
+            <span className="text-ink font-medium">{filtered.length}</span>{" "}
+            record{filtered.length === 1 ? "" : "s"}
+            {deletedCount > 0 && (
+              <>
+                {" "}
+                (<span className="text-ink">{deletedCount}</span> from deleted
+                assets)
+              </>
+            )}{" "}
+            from{" "}
+            <span className="text-ink">
+              {span
+                ? span.hi - span.lo < 864e5 && range === "today"
+                  ? `today, ${fmtDay(span.lo)}`
+                  : `${fmtDay(span.lo)} – ${fmtDay(span.hi)}`
+                : range === "all"
+                  ? "no records yet"
+                  : `${fmtDay(from)} – ${fmtDay(to)}`}
+            </span>{" "}
+            {" "}in <span className="text-ink">{allScope ? "all projects" : "this project"}</span>
+          </p>
+        )}
       </Panel>
 
       {error && <ErrorBox code="Analytics" message={error} />}

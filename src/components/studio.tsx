@@ -6,15 +6,11 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
 } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import VideoPanel, { type VideoSections, type VideoSubmitPayload } from "./video-panel";
 import ImagePanel, { type ImageSections, type ImageSubmitPayload } from "./image-panel";
-import CharactersPanel, { type CharacterSections } from "./characters-panel";
-import SettingsMenu from "./settings-menu";
-import ProjectName from "./project-name";
+import CharactersPanel from "./characters-panel";
 import DirectorPanel, { type DirectorSections } from "./director-panel";
 import AnalyticsPanel from "./analytics-panel";
 import AssetsGallery from "./assets-gallery";
@@ -22,7 +18,6 @@ import type { EditVideoSource } from "./task-card";
 import UploadsGallery from "./uploads-gallery";
 import PromptsGallery from "./prompts-gallery";
 import { blobToDataUrl } from "./drop-zone";
-import { formatSGD } from "@/lib/pricing";
 import { alertDone } from "@/lib/notify";
 import type {
   ImageModel,
@@ -43,7 +38,7 @@ import type {
   VideoSettings,
 } from "@/lib/types";
 
-type Tab = "video" | "image" | "characters" | "director" | "analytics" | "library" | "models";
+type Tab = "video" | "image" | "characters" | "director" | "analytics";
 type AssetPane = "generated" | "uploaded" | "prompts";
 
 let attachNonce = 0;
@@ -164,53 +159,14 @@ function apiError(data: unknown, status: number): ApiError {
   };
 }
 
-type RenderPanel<T> = (layout?: (sections: T) => React.ReactNode) => React.ReactNode;
+type RenderPanel<T> = (layout: (sections: T) => React.ReactNode) => React.ReactNode;
 
-export type StudioWorkspace = {
-  tab: Tab;
-  setTab: (tab: Tab) => void;
-  projectId: string | null;
-  projectName: string;
-  gallery: TaskRecord[];
-  activeCount: number;
-  configured: boolean | null;
-  banner: string | null;
-  dismissBanner: () => void;
-  assetPane: AssetPane;
-  setAssetPane: (pane: AssetPane) => void;
-  navigate: (event: { preventDefault: () => void }, href: string) => void;
-  uploadsNonce: number;
-  promptsNonce: number;
-  onUsePrompt: (target: "video" | "image", text: string) => void;
-  onReuse: (task: TaskRecord) => Promise<void>;
-  onEditVideo: (src: EditVideoSource) => void;
-  onStopRetry: (task: TaskRecord) => Promise<void>;
-  onUploaded: () => void;
-  video: RenderPanel<VideoSections>;
-  image: RenderPanel<ImageSections>;
-  characters: RenderPanel<CharacterSections>;
-  director: RenderPanel<DirectorSections>;
-  setDirectorSlot: (element: HTMLDivElement | null) => void;
-  analytics: React.ReactNode;
-  libraryContent: React.ReactNode;
-  refreshModels: () => void;
-};
-
-export default function Studio({
-  projectId,
-  projectName,
-  renderWorkspace,
-}: {
-  projectId: string | null;
-  projectName?: string;
-  renderWorkspace?: (workspace: StudioWorkspace) => React.ReactNode;
-}) {
+export function useStudio(projectId: string | null, directorSlot: HTMLDivElement | null) {
   const [tab, setTab] = useState<Tab>("video");
   const [tasks, setTasks] = useState<TaskRecord[]>([]);
   const [assets, setAssets] = useState<TaskRecord[]>([]);
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [models, setModels] = useState<PublicModel[]>([]);
-  const [modelRevision, setModelRevision] = useState(0);
   const [roles, setRoles] = useState<Roles | null>(null);
   const [defaults, setDefaults] = useState<{ video?: string; image?: string }>({});
   const [videoEditSource, setVideoEditSource] = useState<
@@ -230,9 +186,7 @@ export default function Studio({
     settings: ImageSettings;
     nonce: number;
   } | null>(null);
-  const [split, setSplit] = useState(45);
   const [assetPane, setAssetPane] = useState<AssetPane>("generated");
-  const [directorSlot, setDirectorSlot] = useState<HTMLDivElement | null>(null);
   const [uploadsNonce, setUploadsNonce] = useState(0);
   const [promptsNonce, setPromptsNonce] = useState(0);
   const [videoPrompt, setVideoPrompt] = useState<{
@@ -244,14 +198,12 @@ export default function Studio({
     nonce: number;
   } | null>(null);
   const [pasteNote, setPasteNote] = useState<string | null>(null);
-  const mainRef = useRef<HTMLDivElement | null>(null);
-  const draggingRef = useRef(false);
   const alertedRef = useRef<Set<string>>(new Set());
   const draftSaveRef = useRef<(() => Promise<void>) | null>(null);
   const imageSaveRef = useRef<(() => Promise<void>) | null>(null);
   const directorSaveRef = useRef<(() => Promise<void>) | null>(null);
   const router = useRouter();
-  const navigate: StudioWorkspace["navigate"] = (event, href) => {
+  const navigate = (event: { preventDefault: () => void }, href: string) => {
     const saves = [draftSaveRef, imageSaveRef, directorSaveRef].flatMap(
       (ref) => ref.current ? [ref.current()] : []
     );
@@ -259,15 +211,6 @@ export default function Studio({
     event.preventDefault();
     void Promise.all(saves).then(() => router.push(href));
   };
-
-  useEffect(() => {
-    if (renderWorkspace) return;
-    const raf = requestAnimationFrame(() => {
-      const v = Number(localStorage.getItem("genforge.split"));
-      if (v >= 25 && v <= 78) setSplit(v);
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [renderWorkspace]);
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
@@ -321,28 +264,6 @@ export default function Studio({
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
   }, [projectId]);
-
-  useEffect(() => {
-    if (renderWorkspace) return;
-    try {
-      localStorage.setItem("genforge.split", String(Math.round(split)));
-    } catch {}
-  }, [split, renderWorkspace]);
-
-  function onDividerDown(e: React.PointerEvent<HTMLDivElement>) {
-    e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    draggingRef.current = true;
-  }
-  function onDividerMove(e: React.PointerEvent<HTMLDivElement>) {
-    if (!draggingRef.current || !mainRef.current) return;
-    const rect = mainRef.current.getBoundingClientRect();
-    const pct = ((e.clientX - rect.left) / rect.width) * 100;
-    setSplit(Math.min(78, Math.max(25, pct)));
-  }
-  function onDividerUp() {
-    draggingRef.current = false;
-  }
 
   const reuseSettings = useCallback(async (task: TaskRecord) => {
     const orig = task.settings;
@@ -488,7 +409,7 @@ export default function Studio({
       alive = false;
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [modelRevision]);
+  }, []);
 
   const videoModels = useMemo(
     () => models.filter((m): m is PublicModel & VideoModel => m.kind === "video"),
@@ -1208,12 +1129,6 @@ export default function Studio({
     [models, persistAsset, updateTask]
   );
 
-  const clearAll = useCallback(() => {
-    setTasks([]);
-    setAssets([]);
-    void fetch("/api/assets", { method: "DELETE" });
-  }, []);
-
   const toggleHidden = useCallback((task: TaskRecord) => {
     if (!task.assetId) return;
     const next = !task.hidden;
@@ -1277,10 +1192,6 @@ export default function Studio({
   const taskIds = new Set(tasks.map((t) => t.id));
   const gallery = [...tasks, ...assets.filter((a) => !taskIds.has(a.id))];
 
-  const sessionCost = gallery.reduce(
-    (sum, t) => sum + (t.status === "succeeded" && t.estimate ? t.estimate : 0),
-    0
-  );
   const activeCount = tasks.filter(
     (t) => t.status === "queued" || t.status === "running" || t.status === "submitting"
   ).length;
@@ -1324,9 +1235,7 @@ export default function Studio({
       renderLayout={renderLayout}
     />
   );
-  const characters: RenderPanel<CharacterSections> = (renderLayout) => (
-    <CharactersPanel projectId={projectId} renderLayout={renderLayout} />
-  );
+  const characters = <CharactersPanel projectId={projectId} />;
   const analytics = <AnalyticsPanel projectId={projectId} active={tab === "analytics"} />;
 
   const libraryContent = assetPane === "prompts" ? (
@@ -1375,236 +1284,10 @@ export default function Studio({
     </div>
   );
 
-  if (renderWorkspace) return renderWorkspace({
-    refreshModels: () => setModelRevision((n) => n + 1),
-    projectId,
-    projectName: projectName ?? "Unassigned",
-    tab, setTab, video, image, characters, director, setDirectorSlot, analytics,
+  return {
+    tab, setTab, video, image, characters, director, analytics,
     gallery, activeCount, configured, libraryContent, assetPane, setAssetPane, navigate,
     banner: banner || pasteNote,
     dismissBanner: () => { setBanner(null); setPasteNote(null); },
-    uploadsNonce, promptsNonce,
-    onUsePrompt: loadPrompt,
-    onReuse: reuseSettings,
-    onEditVideo: editVideo,
-    onStopRetry: stopRetry,
-    onUploaded: () => setUploadsNonce((n) => n + 1),
-  });
-
-  return (
-    <div className="flex flex-col min-h-screen lg:h-screen lg:overflow-hidden">
-      <header className="border-b border-line bg-panel/80 backdrop-blur sticky top-0 z-20 lg:shrink-0">
-        <div className="px-4 sm:px-6 py-2.5 flex items-center gap-3 flex-wrap">
-          <div className="flex items-center gap-3 min-w-0">
-            <Link
-              href="/"
-              title="Back to projects"
-              className="inline-flex items-center justify-center w-8 h-8 shrink-0 -ml-1 rounded-md text-muted hover:text-ink hover:bg-panel2 transition-colors"
-              aria-label="Back to projects"
-            >
-              ←
-            </Link>
-            <span className="font-semibold text-lg tracking-[0.08em] text-ink shrink-0">
-              GENFORGE
-            </span>
-            <span className="hidden sm:block w-px h-5 bg-line shrink-0" />
-            <ProjectName projectId={projectId} initialName={projectName} />
-          </div>
-          <div className="ml-auto flex items-center gap-2 text-xs">
-            {activeCount > 0 && (
-              <span className="flex items-center gap-2 text-warn bg-warn/10 rounded-full pl-2.5 pr-3 h-8">
-                <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse-dot" />
-                {activeCount} running
-              </span>
-            )}
-            <span
-              className="flex items-center gap-2 text-muted h-8 px-1"
-              title={
-                configured === false
-                  ? "No model is enabled with an API key — open the Models page"
-                  : `${models.length} models ready`
-              }
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  configured === null
-                    ? "bg-muted"
-                    : configured
-                      ? "bg-ok"
-                      : "bg-danger"
-                }`}
-              />
-              <span className="hidden md:inline">
-                {configured === null
-                  ? "Checking keys"
-                  : configured
-                    ? "Keys ready"
-                    : "No API key"}
-              </span>
-            </span>
-            <span className="flex items-center gap-1.5 text-muted h-8 px-1">
-              <span className="hidden md:inline">Session</span>
-              <span className="font-mono tabular-nums text-ink">
-                {sessionCost ? formatSGD(sessionCost) : "S$0"}
-              </span>
-            </span>
-            <SettingsMenu previewHref={`/preview/${projectId ?? "none"}`} navigate={navigate} />
-          </div>
-        </div>
-      </header>
-
-      <main className="flex-1 w-full px-4 sm:px-6 py-6 lg:min-h-0 lg:overflow-hidden">
-        <div
-          ref={mainRef}
-          className="flex flex-col lg:flex-row gap-6 lg:gap-0 items-start lg:h-full lg:items-stretch"
-        >
-        <div
-          className="flex flex-col gap-4 min-w-0 w-full lg:w-[var(--split)] lg:pr-4 lg:h-full lg:overflow-y-auto overscroll-contain"
-          style={{ "--split": `${split}%` } as CSSProperties}
-        >
-          {configured === false && (
-            <div className="border border-danger/35 bg-danger/10 rounded-lg p-3.5 text-sm text-ink">
-              <p className="font-semibold text-danger mb-1">No model is ready</p>
-              <p className="text-ink/90">
-                Add an API key and enable at least one model on the{" "}
-                <Link href="/models" className="text-accent underline underline-offset-2">
-                  Models page
-                </Link>
-                . Keys are saved to{" "}
-                <code className="font-mono text-xs">genforge.config.json</code>.
-              </p>
-            </div>
-          )}
-          {banner && (
-            <div className="border border-warn/35 bg-warn/10 rounded-lg p-3.5 text-sm text-warn">
-              {banner}
-            </div>
-          )}
-
-          <div className="flex gap-0.5 p-1 rounded-lg border border-line bg-bg">
-            {(
-              [
-                { id: "video", label: "Video" },
-                { id: "image", label: "Images" },
-                { id: "characters", label: "Characters" },
-                { id: "director", label: "Director" },
-                { id: "analytics", label: "Analytics" },
-              ] as { id: Tab; label: string }[]
-            ).map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setTab(t.id)}
-                aria-current={tab === t.id ? "page" : undefined}
-                className={`flex-1 min-h-9 px-3 rounded-md text-sm font-medium transition-colors ${
-                  tab === t.id
-                    ? "bg-accent/15 text-accent font-semibold"
-                    : "text-muted hover:text-ink hover:bg-panel2/60"
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-
-          <div className={tab === "video" ? "block" : "hidden"}>
-            {video()}
-          </div>
-          <div className={tab === "image" ? "block" : "hidden"}>
-            {image()}
-          </div>
-          <div className={tab === "characters" ? "block" : "hidden"}>
-            {characters()}
-          </div>
-          <div className={tab === "director" ? "block" : "hidden"}>
-            {director()}
-          </div>
-          <div className={tab === "analytics" ? "block" : "hidden"}>
-            {analytics}
-          </div>
-        </div>
-
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          title="Drag to resize panels"
-          onPointerDown={onDividerDown}
-          onPointerMove={onDividerMove}
-          onPointerUp={onDividerUp}
-          onPointerCancel={onDividerUp}
-          className="hidden lg:flex w-3 shrink-0 self-stretch cursor-col-resize justify-center touch-none group"
-        >
-          <span className="w-px h-full bg-line group-hover:bg-accent/60 group-active:bg-accent transition-colors" />
-        </div>
-
-        <aside className="min-w-0 flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:pl-4">
-          {tab === "director" ? (
-            <>
-              <div className="flex items-center justify-between mb-3 min-h-9 lg:shrink-0">
-                <h2 className="font-semibold text-sm text-ink">Storyboard</h2>
-              </div>
-              <div
-                ref={setDirectorSlot}
-                className="max-h-[calc(100vh-140px)] lg:max-h-none lg:flex-1 lg:min-h-0 overflow-y-auto overscroll-contain pr-1"
-              />
-            </>
-          ) : (
-            <>
-              <div className="flex items-center gap-1 mb-3 min-h-9 lg:shrink-0">
-                {(
-                  [
-                    { id: "generated", label: "Generated" },
-                    { id: "uploaded", label: "Uploaded" },
-                    { id: "prompts", label: "Prompts" },
-                  ] as const
-                ).map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => setAssetPane(p.id)}
-                    aria-pressed={assetPane === p.id}
-                    className={`min-h-8 px-3 rounded-md text-xs font-medium transition-colors ${
-                      assetPane === p.id
-                        ? "bg-panel2 text-accent"
-                        : "text-muted hover:text-ink hover:bg-panel2/60"
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-                {assetPane === "generated" && gallery.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={clearAll}
-                    className="ml-auto min-h-8 px-3 rounded-md text-xs text-muted hover:text-danger hover:bg-danger/10 transition-colors"
-                  >
-                    Clear all
-                  </button>
-                )}
-              </div>
-              {pasteNote && (
-                <p className="mb-2 border border-line bg-panel2 rounded-md px-3 py-2 text-xs text-ink">
-                  {pasteNote}
-                </p>
-              )}
-              {libraryContent}
-            </>
-          )}
-        </aside>
-        </div>
-      </main>
-
-      <footer className="border-t border-line-soft py-4 mt-2 lg:shrink-0">
-        <p className="px-4 sm:px-6 text-2xs text-muted max-w-[90ch]">
-          Cost figures are estimates, converted to SGD at a fixed 1.3 × USD. Adjust
-          each model&apos;s rates on the{" "}
-          <Link href="/models" className="text-accent underline underline-offset-2">
-            Models page
-          </Link>
-          . Where the provider reports the actual charge (OpenRouter), that is used
-          instead. Result links expire 24 hours after generation.
-        </p>
-      </footer>
-    </div>
-  );
+  };
 }

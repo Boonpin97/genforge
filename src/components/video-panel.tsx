@@ -35,6 +35,7 @@ import {
   Btn,
   Field,
   Panel,
+  PromptSaveButton,
   Seg,
   Select,
   Slider,
@@ -353,17 +354,24 @@ async function fromDraftItem(
 export type VideoSections = {
   prompt: ReactNode;
   references: ReactNode;
-  settings: ReactNode;
+  outputFields: {
+    model: ReactNode;
+    duration: ReactNode;
+    lengthMode: ReactNode;
+    ratio: ReactNode;
+    resolution: ReactNode;
+    seed: ReactNode;
+    retry: ReactNode;
+    retryHint: ReactNode;
+    audio: ReactNode;
+    notes: ReactNode;
+  };
   actions: ReactNode;
   undo: ReactNode;
   notices: string[];
   model: string;
   resolution: string;
   ratio: string;
-  duration: string;
-  referenceCount: number;
-  addAsset: (data: AssetDropData) => void;
-  addFiles: (files: File[]) => void;
 };
 
 export default function VideoPanel({
@@ -384,7 +392,7 @@ export default function VideoPanel({
   onSavePrompt?: (text: string) => Promise<boolean>;
   reuse: { settings: VideoSettings; nonce: number; characterIds?: string[] } | null;
   active?: boolean;
-  renderLayout?: (sections: VideoSections) => ReactNode;
+  renderLayout: (sections: VideoSections) => ReactNode;
   draftSaveRef: DraftSaveRef;
   projectId: string | null;
   models: PublicVideoModel[];
@@ -885,20 +893,12 @@ export default function VideoPanel({
   }, [projectId]);
 
   const promptRef = useRef(0);
-  const [promptSaved, setPromptSaved] = useState<"ok" | "err" | null>(null);
   useEffect(() => {
     if (!promptInjection || promptInjection.nonce === promptRef.current) return;
     promptRef.current = promptInjection.nonce;
     setPrompt(promptInjection.text);
-    if (renderLayout) setPromptTab("prompt");
-  }, [promptInjection, renderLayout]);
-
-  async function savePrompt() {
-    if (!onSavePrompt) return;
-    const ok = await onSavePrompt(prompt);
-    setPromptSaved(ok ? "ok" : "err");
-    window.setTimeout(() => setPromptSaved(null), 2500);
-  }
+    setPromptTab("prompt");
+  }, [promptInjection]);
 
   const formNow = useRef<VideoForm | null>(null);
   useEffect(() => {
@@ -2605,27 +2605,13 @@ export default function VideoPanel({
               chipCharacters
               placeholder='Describe the video. Type "@" to reference Image N / Video N / Audio N or a saved character…'
             />
-            <div className="mt-2 flex items-center justify-between gap-4 text-2xs text-muted">
+            <div data-prompt-actions className="mt-2 flex items-center justify-between gap-4 text-2xs text-muted">
               <span>
                 Type <span className="text-ink font-medium">@</span> to mention
                 dropped media or a saved character
               </span>
               <span className="flex items-center gap-3 shrink-0">
-              {onSavePrompt && (
-                <button
-                  type="button"
-                  onClick={() => void savePrompt()}
-                  disabled={!prompt.trim()}
-                  title="Save this prompt to the Prompts tab so you can reuse it later"
-                  className="text-2xs text-muted hover:text-accent disabled:opacity-40 disabled:hover:text-muted transition-colors"
-                >
-                  {promptSaved === "ok"
-                    ? "✓ Saved to Prompts"
-                    : promptSaved === "err"
-                      ? "Could not save"
-                      : "🔖 Save prompt"}
-                </button>
-              )}
+                {onSavePrompt && <PromptSaveButton prompt={prompt} onSave={onSavePrompt} />}
                 <span className="font-mono tabular-nums">
                   {prompt.length}/{PROMPT_CAP}
                 </span>
@@ -2736,16 +2722,6 @@ export default function VideoPanel({
                       ? "A prompt, plus any reference images, video, audio or saved characters."
                       : "A prompt only — this model takes no reference media."}
             </p>
-          </div>
-        )}
-
-        {!renderLayout && notices.length > 0 && (
-          <div className="mb-3 space-y-1">
-            {notices.map((n, i) => (
-              <p key={i} className="text-xs text-warn">
-                ⚠ {n}
-              </p>
-            ))}
           </div>
         )}
 
@@ -2951,7 +2927,9 @@ export default function VideoPanel({
             )}
 
             {items.length > 0 && (
-              <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+              <div data-reference-list role="group" aria-label="Video references" tabIndex={0}
+                title={items.length > 1 ? "Drag or use the arrows to reorder. Prompt numbers stay in place." : undefined}
+                className="mt-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
                 {items.map((item) => {
                   const orderable = item.state === "ready" && item.kind !== "audio";
                   const sameKind = orderable
@@ -3007,10 +2985,10 @@ export default function VideoPanel({
                             ? `Video ${vidIdx(item)}`
                             : item.kind === "audio"
                               ? "Audio"
-                              : item.kind}{" "}
-                        · {item.name}
+                              : item.kind}
+                        <span data-ref-separator> · </span><span data-ref-name>{item.name}</span>
                       </p>
-                      <p className="text-2xs font-mono text-muted">
+                      <p className="text-2xs font-mono text-muted" title={item.error}>
                         {item.state === "uploading" && "uploading…"}
                         {item.state === "ready" &&
                           `${item.size ? formatBytes(item.size) : "attached"}${
@@ -3073,17 +3051,20 @@ export default function VideoPanel({
             )}
             {(images.filter((i) => i.state === "ready").length > 1 ||
               videos.filter((i) => i.state === "ready").length > 1) && (
-              <p className="mt-2 text-2xs text-muted">
+              <p data-reorder-hint className="mt-2 text-2xs text-muted">
                 Drag a tile, or use its arrows, to change which one is Image 1, Image 2 and so on. The prompt keeps its numbers, so @Image 1 means whichever tile is first.
               </p>
             )}
             {videos.length > 0 && (
               <p
+                data-ref-duration
                 className={`mt-2 text-2xs font-mono ${
                   totalVideoSec > MAX_VIDEO_TOTAL_SEC ? "text-danger" : "text-muted"
                 }`}
               >
-                combined reference video duration: {totalVideoSec.toFixed(1)}s / {MAX_VIDEO_TOTAL_SEC}s
+                <span>combined reference video duration: </span>
+                <span className="hidden">Video total</span>
+                {totalVideoSec.toFixed(1)}s / {MAX_VIDEO_TOTAL_SEC}s
               </p>
             )}
           </>
@@ -3092,204 +3073,204 @@ export default function VideoPanel({
       </DropArea>
   );
 
-  const settingsPanel = (
-      <Panel title="Output settings" step="03">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Field label="Model" hint={entry ? undefined : "none enabled"}>
-            {models.length > 0 && models.length <= 3 ? (
-              <Seg
-                value={model}
-                onChange={chooseModel}
-                options={models.map((m) => ({ value: m.id, label: m.label }))}
-              />
-            ) : models.length > 3 ? (
-              <Select
-                value={model}
-                onChange={chooseModel}
-                options={models.map((m) => ({ value: m.id, label: m.label }))}
-              />
-            ) : (
-              <Link
-                href={renderLayout ? "/preview/models" : "/models"}
-                className="flex items-center h-9 px-3 rounded-md border border-line bg-panel2 text-sm text-accent hover:bg-panel2/70"
-              >
-                Enable a video model on the Models page
-              </Link>
-            )}
-          </Field>
-          <Field label="Resolution">
-            {policy.resolutions.length > 1 ? (
-              <Seg
-                value={resolution}
-                onChange={setResolution}
-                options={policy.resolutions.map((r) => ({ value: r, label: r }))}
-              />
-            ) : (
-              <p className="h-9 flex items-center text-sm text-ink">
-                {policy.resolutions[0]}
-              </p>
-            )}
-          </Field>
-          <Field label="Aspect ratio">
-            {task !== "generate" ? (
-              <p className="h-9 flex items-center text-sm text-ink">
-                Follows the source video
-              </p>
-            ) : (
-              <Select
-                value={ratio}
-                onChange={setRatio}
-                options={policy.ratios.map((r) => ({
-                  value: r,
-                  label: r === "adaptive" ? "adaptive (auto)" : r,
-                }))}
-              />
-            )}
-          </Field>
-          {task === "edit" ? (
-          <Field label="Duration">
-            <p className="h-9 flex items-center text-sm text-ink">
-              Follows the source video
-            </p>
-          </Field>
-          ) : (
-          <Field
-            label={task === "extend" ? "Added length" : "Duration"}
-            hint={
-              smartOn
-                ? `model picks, up to ${durationMax}s`
-                : longestReasons.length
-                  ? `${discrete?.[0]}s only with ${longestReasons.join(" and ")}`
-                  : discrete
-                    ? `${discrete.join(", ")}s`
-                    : `${bounds.min}–${durationMax}s`
-            }
-          >
-            <div className="flex flex-col gap-2">
-              {smartCapable && (
-                <Seg
-                  value={smartOn ? "smart" : "fixed"}
-                  onChange={(v) => setSmartDuration(v === "smart")}
-                  options={[
-                    { value: "fixed", label: "Fixed length" },
-                    { value: "smart", label: "✦ Smart" },
-                  ]}
-                />
-              )}
-              {smartOn ? (
-                <p className="text-xs text-warn leading-snug">
-                  The model chooses the length, up to {durationMax}s. You are
-                  billed for what it produces, so the cost is not known until the
-                  video lands.
-                </p>
-              ) : discrete ? (
-                <Seg
-                  value={String(duration)}
-                  onChange={(v) => setDuration(Number(v))}
-                  options={discrete
-                    .filter((v) => v <= durationMax)
-                    .map((v) => ({ value: String(v), label: `${v}s` }))}
-                />
-              ) : (
-                <Slider
-                  value={duration}
-                  onChange={setDuration}
-                  min={bounds.min}
-                  max={durationMax}
-                  suffix="s"
-                />
-              )}
-              {budgetApplies && totalVideoSec > 0 && (
-                <p className="text-2xs text-muted">
-                  Reference video uses {totalVideoSec.toFixed(1)}s of the{" "}
-                  {TOTAL_BUDGET_SEC}s combined budget.
-                </p>
-              )}
-            </div>
-          </Field>
-          )}
-          {policy.seed ? (
-            <Field label="Seed" hint="Optional">
-              <TextInput
-                value={seed}
-                onChange={(e) => setSeed(e.target.value)}
-                placeholder={retryOn ? "from the current time" : "random"}
-                inputMode="numeric"
-              />
-            </Field>
-          ) : (
-            <Field label="Seed" hint="Not supported">
-              <TextInput
-                value=""
-                disabled
-                placeholder={retryOn ? "Retries still number each attempt" : "This model picks its own"}
-                className="opacity-50 cursor-not-allowed"
-              />
-            </Field>
-          )}
-          <div role="group" aria-label="Retry on fail">
-              <div className="flex items-baseline justify-between gap-3 mb-2">
-                <span className="text-xs font-medium text-ink/80">Retry on fail</span>
-                {retryOn && (
-                  <span className="text-2xs text-muted">
-                    {policy.seed ? "next seed each try" : "fresh take each try"}
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-3 min-h-9">
-                <Toggle checked={retryOn} onChange={setRetryOn} label="Retry" />
-                {retryOn && (
-                  <div className="flex items-center gap-2 flex-1 min-w-0 text-xs text-muted">
-                    <span className="shrink-0">Max attempts</span>
-                    <TextInput
-                    value={retryMax}
-                    onChange={(e) => setRetryMax(e.target.value)}
-                    placeholder="no limit"
-                    inputMode="numeric"
-                    aria-label="Max attempts"
-                    title="Leave empty to keep trying until one succeeds or you stop it from the card."
-                    />
-                  </div>
-                )}
-              </div>
-          </div>
-          {retryOn && (
-            <p className="sm:col-span-2 -mt-2 text-2xs text-muted leading-snug">
-              If the video fails, it is sent again with seed +1, until one
-              succeeds{retryMax.trim() ? ` or ${retryMax.trim()} attempts have run` : ""}. Leave
-              Max attempts empty for no limit. Each attempt and its seed is listed on
-              the card, with a Stop retrying button. Retries only continue while
-              GenForge is open in a tab.
-              {!policy.seed &&
-                (seedReachesModel
-                  ? " This model's API has no seed parameter: the seed is sent, but the model ignores it, so each attempt is a fresh take."
-                  : " This model's API has no seed parameter, so the seed is not sent. It only numbers the attempts, and each one is a fresh take.")}
-            </p>
-          )}
-          {policy.audio && (
-            <div className="sm:col-span-2 flex flex-wrap gap-x-6 gap-y-3">
-              <Toggle checked={audio} onChange={setAudio} label="Audio" />
-            </div>
-          )}
-          {style === "happyhorse" && (
-            <div className="sm:col-span-2 flex flex-wrap gap-x-6 gap-y-3">
-              <Toggle
-                checked={keepAudio}
-                onChange={setKeepAudio}
-                label="Keep the original audio"
-              />
-            </div>
-          )}
-          {entry?.notes && (
-            <p className="sm:col-span-2 text-2xs text-muted leading-snug">
-              {entry.notes}
-            </p>
-          )}
-        </div>
-      </Panel>
-
+  const modelField = (
+    <Field label="Model" hint={entry ? undefined : "none enabled"}>
+      {models.length > 0 && models.length <= 3 ? (
+        <Seg
+          value={model}
+          onChange={chooseModel}
+          options={models.map((m) => ({ value: m.id, label: m.label }))}
+        />
+      ) : models.length > 3 ? (
+        <Select
+          value={model}
+          onChange={chooseModel}
+          options={models.map((m) => ({ value: m.id, label: m.label }))}
+        />
+      ) : (
+        <Link
+          href="/models"
+          className="flex items-center h-9 px-3 rounded-md border border-line bg-panel2 text-sm text-accent hover:bg-panel2/70"
+        >
+          Enable a video model on the Models page
+        </Link>
+      )}
+    </Field>
   );
-
+  const resolutionField = (
+    <Field label="Resolution">
+      {policy.resolutions.length > 1 ? (
+        <Seg
+          value={resolution}
+          onChange={setResolution}
+          options={policy.resolutions.map((r) => ({ value: r, label: r }))}
+        />
+      ) : (
+        <p className="h-9 flex items-center text-sm text-ink">
+          {policy.resolutions[0]}
+        </p>
+      )}
+    </Field>
+  );
+  const ratioField = (
+    <Field label="Aspect ratio">
+      {task !== "generate" ? (
+        <p className="h-9 flex items-center text-sm text-ink">
+          Follows the source video
+        </p>
+      ) : (
+        <Select
+          value={ratio}
+          onChange={setRatio}
+          options={policy.ratios.map((r) => ({
+            value: r,
+            label: r === "adaptive" ? "adaptive (auto)" : r,
+          }))}
+        />
+      )}
+    </Field>
+  );
+  const lengthMode = task !== "edit" && smartCapable && (
+    <Seg
+      value={smartOn ? "smart" : "fixed"}
+      onChange={(v) => setSmartDuration(v === "smart")}
+      options={[
+        { value: "fixed", label: "Fixed length" },
+        { value: "smart", label: "✦ Smart" },
+      ]}
+    />
+  );
+  const durationField = task === "edit" ? (
+    <Field label="Duration">
+      <p className="h-9 flex items-center text-sm text-ink">
+        Follows the source video
+      </p>
+    </Field>
+  ) : (
+    <Field
+      label={task === "extend" ? "Added length" : "Duration"}
+      hint={
+        smartOn
+          ? `model picks, up to ${durationMax}s`
+          : longestReasons.length
+            ? `${discrete?.[0]}s only with ${longestReasons.join(" and ")}`
+            : discrete
+              ? `${discrete.join(", ")}s`
+              : `${bounds.min}–${durationMax}s`
+      }
+    >
+      <div className="flex flex-col gap-2">
+        {smartOn ? (
+          <p className="text-xs text-warn leading-snug">
+            The model chooses the length, up to {durationMax}s. You are
+            billed for what it produces, so the cost is not known until the
+            video lands.
+          </p>
+        ) : discrete ? (
+          <Seg
+            value={String(duration)}
+            onChange={(v) => setDuration(Number(v))}
+            options={discrete
+              .filter((v) => v <= durationMax)
+              .map((v) => ({ value: String(v), label: `${v}s` }))}
+          />
+        ) : (
+          <Slider
+            value={duration}
+            onChange={setDuration}
+            min={bounds.min}
+            max={durationMax}
+            suffix="s"
+          />
+        )}
+        {budgetApplies && totalVideoSec > 0 && (
+          <p className="text-2xs text-muted">
+            Reference video uses {totalVideoSec.toFixed(1)}s of the{" "}
+            {TOTAL_BUDGET_SEC}s combined budget.
+          </p>
+        )}
+      </div>
+    </Field>
+  );
+  const seedField = policy.seed ? (
+    <Field label="Seed" hint="Optional">
+      <TextInput
+        value={seed}
+        onChange={(e) => setSeed(e.target.value)}
+        placeholder={retryOn ? "from the current time" : "random"}
+        inputMode="numeric"
+      />
+    </Field>
+  ) : (
+    <Field label="Seed" hint="Not supported">
+      <TextInput
+        value=""
+        disabled
+        placeholder={retryOn ? "Retries still number each attempt" : "This model picks its own"}
+        className="opacity-50 cursor-not-allowed"
+      />
+    </Field>
+  );
+  const retryField = (
+    <div role="group" aria-label="Retry on fail">
+      <div className="flex items-baseline justify-between gap-3 mb-2">
+        <span className="text-xs font-medium text-ink/80">Retry on fail</span>
+        {retryOn && (
+          <span className="text-2xs text-muted">
+            {policy.seed ? "next seed each try" : "fresh take each try"}
+          </span>
+        )}
+      </div>
+      <div className="flex items-center gap-3 min-h-9">
+        <Toggle checked={retryOn} onChange={setRetryOn} label="Retry" />
+        {retryOn && (
+          <div className="flex items-center gap-2 flex-1 min-w-0 text-xs text-muted">
+            <span className="shrink-0">Max attempts</span>
+            <TextInput
+              value={retryMax}
+              onChange={(e) => setRetryMax(e.target.value)}
+              placeholder="no limit"
+              inputMode="numeric"
+              aria-label="Max attempts"
+              title="Leave empty to keep trying until one succeeds or you stop it from the card."
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+  const retryHint = retryOn && (
+    <p className="sm:col-span-2 -mt-2 text-2xs text-muted leading-snug">
+      If the video fails, it is sent again with seed +1, until one
+      succeeds{retryMax.trim() ? ` or ${retryMax.trim()} attempts have run` : ""}. Leave
+      Max attempts empty for no limit. Each attempt and its seed is listed on
+      the card, with a Stop retrying button. Retries only continue while
+      GenForge is open in a tab.
+      {!policy.seed &&
+        (seedReachesModel
+          ? " This model's API has no seed parameter: the seed is sent, but the model ignores it, so each attempt is a fresh take."
+          : " This model's API has no seed parameter, so the seed is not sent. It only numbers the attempts, and each one is a fresh take.")}
+    </p>
+  );
+  const audioField = policy.audio && (
+    <div className="sm:col-span-2 flex flex-wrap gap-x-6 gap-y-3">
+      <Toggle checked={audio} onChange={setAudio} label="Audio" />
+    </div>
+  );
+  const keepAudioField = style === "happyhorse" && (
+    <div className="sm:col-span-2 flex flex-wrap gap-x-6 gap-y-3">
+      <Toggle
+        checked={keepAudio}
+        onChange={setKeepAudio}
+        label="Keep the original audio"
+      />
+    </div>
+  );
+  const modelNotes = entry?.notes && (
+    <p className="sm:col-span-2 text-2xs text-muted leading-snug">
+      {entry.notes}
+    </p>
+  );
   const warning = shortPromptWarn &&
         mounted &&
         createPortal(
@@ -3410,38 +3391,31 @@ export default function VideoPanel({
       </div>
   );
 
-  if (renderLayout) {
-    return (
-      <>
-        {renderLayout({
-          prompt: promptPanel,
-          references,
-          settings: settingsPanel,
-          actions,
-          undo,
-          notices,
-          model: entry?.label ?? "Choose model",
-          resolution,
-          ratio: task === "generate" ? ratio : "Source",
-          duration: task === "edit" ? "Original" : smartOn ? "Smart" : `${duration}s`,
-          referenceCount: frameMode
-            ? Number(!!firstFrame) + Number(!!lastFrame)
-            : items.length + Number(editMode && !!sourceVideo),
-          addAsset,
-          addFiles,
-        })}
-        {warning}
-      </>
-    );
-  }
   return (
-    <div className="flex flex-col gap-4">
-      {undo}
-      {promptPanel}
-      {references}
-      {settingsPanel}
+    <>
+      {renderLayout({
+        prompt: promptPanel,
+        references,
+        outputFields: {
+          model: modelField,
+          duration: durationField,
+          lengthMode,
+          ratio: ratioField,
+          resolution: resolutionField,
+          seed: seedField,
+          retry: retryField,
+          retryHint,
+          audio: <>{audioField}{keepAudioField}</>,
+          notes: modelNotes,
+        },
+        actions,
+        undo,
+        notices,
+        model: entry?.label ?? "Choose model",
+        resolution,
+        ratio: task === "generate" ? ratio : "Source",
+      })}
       {warning}
-      {actions}
-    </div>
+    </>
   );
 }

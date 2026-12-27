@@ -20,6 +20,7 @@ import {
   Btn,
   Field,
   Panel,
+  PromptSaveButton,
   Seg,
   Select,
   TextInput,
@@ -169,8 +170,6 @@ export type ImageSections = {
   settings: React.ReactNode;
   actions: React.ReactNode;
   undo: React.ReactNode;
-  addAsset: (asset: AssetDropData) => void;
-  addFiles: (files: File[]) => void;
 };
 
 export default function ImagePanel({
@@ -185,7 +184,7 @@ export default function ImagePanel({
   defaultModel,
 }: {
   onSubmit: (payload: ImageSubmitPayload) => Promise<boolean>;
-  renderLayout?: (form: ImageSections) => React.ReactNode;
+  renderLayout: (form: ImageSections) => React.ReactNode;
   draftSaveRef: DraftSaveRef;
   promptInjection?: { text: string; nonce: number } | null;
   onSavePrompt?: (text: string) => Promise<boolean>;
@@ -295,19 +294,11 @@ export default function ImagePanel({
   }, [charItemKey, prompt, projectId]);
 
   const promptRef = useRef(0);
-  const [promptSaved, setPromptSaved] = useState<"ok" | "err" | null>(null);
   useEffect(() => {
     if (!promptInjection || promptInjection.nonce === promptRef.current) return;
     promptRef.current = promptInjection.nonce;
     setPrompt(promptInjection.text);
   }, [promptInjection]);
-
-  async function savePrompt() {
-    if (!onSavePrompt) return;
-    const ok = await onSavePrompt(prompt);
-    setPromptSaved(ok ? "ok" : "err");
-    window.setTimeout(() => setPromptSaved(null), 2500);
-  }
 
   const formNow = useRef<ImageForm | null>(null);
   useEffect(() => {
@@ -765,7 +756,7 @@ export default function ImagePanel({
       <Panel title="Prompt" step="01">
         <MentionTextArea
           rows={5}
-              placeholder={renderLayout ? "Describe the image. Type @ to add a character or reference…" : undefined}
+              placeholder="Describe the image. Type @ to add a character or reference…"
           value={prompt}
           onChange={setPrompt}
           projectId={projectId}
@@ -773,22 +764,11 @@ export default function ImagePanel({
           mediaSignature={mentionSig}
           chipCharacters
         />
-        <div className="mt-2 flex items-center justify-end gap-3 text-2xs text-muted">
-              {onSavePrompt && (
-                <button
-                  type="button"
-                  onClick={() => void savePrompt()}
-                  disabled={!prompt.trim()}
-                  title="Save this prompt to the Prompts tab so you can reuse it later"
-                  className="text-2xs text-muted hover:text-accent disabled:opacity-40 disabled:hover:text-muted transition-colors"
-                >
-                  {promptSaved === "ok"
-                    ? "✓ Saved to Prompts"
-                    : promptSaved === "err"
-                      ? "Could not save"
-                      : "🔖 Save prompt"}
-                </button>
-              )}
+        <div data-prompt-actions className="mt-2 flex items-center justify-end gap-3 text-2xs text-muted">
+          {onSavePrompt && <PromptSaveButton prompt={prompt} onSave={onSavePrompt} />}
+          <span data-image-count className="hidden font-mono tabular-nums">
+            {prompt.length}{policy.maxPromptChars ? `/${policy.maxPromptChars}` : " chars"}
+          </span>
         </div>
         {policy.negativePrompt && (
         <div className="mt-3">
@@ -833,7 +813,9 @@ export default function ImagePanel({
           <p className="mt-3 text-xs text-warn">⚠ {notice}</p>
         )}
         {items.length > 0 && (
-          <div className="mt-4 grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-3">
+          <div data-reference-list role="group" aria-label="Image references" tabIndex={0}
+            title={items.length > 1 ? "Drag or use the arrows to reorder. Prompt numbers stay in place." : undefined}
+            className="mt-4 grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-3">
             {items.map((item, idx) => (
               <SortableTile
                 key={item.id}
@@ -860,10 +842,11 @@ export default function ImagePanel({
                 </div>
                 <div className="px-1.5 py-1">
                   <p className="text-2xs truncate" title={item.name}>
-                    Image {idx + 1} · {formatBytes(item.size)}
+                    Image {idx + 1}<span data-ref-size> · {formatBytes(item.size)}</span>
+                    <span data-ref-name className="hidden">{item.name}</span>
                   </p>
                   {item.error && (
-                    <p className="text-2xs text-danger truncate">
+                    <p className="text-2xs text-danger truncate" title={item.error}>
                       {item.error}
                     </p>
                   )}
@@ -913,7 +896,7 @@ export default function ImagePanel({
           </div>
         )}
         {items.length > 1 && (
-          <p className="mt-2 text-2xs text-muted">
+          <p data-reorder-hint className="mt-2 text-2xs text-muted">
             Drag a tile, or use its arrows, to change which one is Image 1, Image 2 and so on. The prompt keeps its numbers, so @Image 1 means whichever tile is first.
           </p>
         )}
@@ -938,7 +921,7 @@ export default function ImagePanel({
               />
             ) : (
               <Link
-                href={renderLayout ? "/preview/models" : "/models"}
+                href="/models"
                 className="flex items-center h-9 px-3 rounded-md border border-line bg-panel2 text-sm text-accent hover:bg-panel2/70"
               >
                 Enable an image model on the Models page
@@ -1014,17 +997,5 @@ export default function ImagePanel({
             : "Generate image"}
       </Btn>
   );
-  if (renderLayout) return renderLayout({
-    prompt: promptPanel, references, settings, actions, undo,
-    addAsset: handleAssetDrop, addFiles: handleFiles,
-  });
-  return (
-    <div className="flex flex-col gap-4">
-      {undo}
-      {promptPanel}
-      {references}
-      {settings}
-      {actions}
-    </div>
-  );
+  return renderLayout({ prompt: promptPanel, references, settings, actions, undo });
 }

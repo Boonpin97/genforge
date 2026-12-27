@@ -69,6 +69,12 @@ export type Character = {
   activeLookId?: string;
 };
 
+export type CharacterCopySource = Pick<Character, "id" | "name" | "hasAudio" | "hidden" | "createdAt" | "updatedAt"> & {
+  projectId: string;
+  projectName: string;
+  lookCount: number;
+};
+
 export function characterLooks(c: Character): CharacterLook[] {
   return c.looks?.length
     ? c.looks

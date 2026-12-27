@@ -1,22 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import Studio, { type StudioWorkspace } from "@/components/studio";
+import { useStudio } from "@/components/studio";
 import type { VideoSections } from "@/components/video-panel";
 import type { ImageSections } from "@/components/image-panel";
 import { HiddenProjectGate } from "@/components/hidden-lock";
 import ProjectName from "@/components/project-name";
 import SettingsMenu from "@/components/settings-menu";
-import { Btn, IconBtn } from "@/components/ui";
+import { Btn, IconBtn, Panel } from "@/components/ui";
 import { formatSGD } from "@/lib/pricing";
 import s from "./classic-plus.module.css";
 
 export function ClassicPlus({ projectId, name }: { projectId: string | null; name: string | null }) {
   const open = (projectName: string) => (
-    <Studio key={projectId} projectId={projectId} projectName={projectName}
-      renderWorkspace={w => <SplitStudio w={w} />} />
+    <SplitStudio key={projectId} projectId={projectId} projectName={projectName} />
   );
   if (projectId && name === null) return <HiddenProjectGate projectId={projectId} renderProject={open} />;
   return open(name ?? "Unassigned");
@@ -28,19 +27,17 @@ const tools = [
 ] as const;
 const panes = [["generated", "Generated"], ["uploaded", "Uploaded"], ["prompts", "Prompts"]] as const;
 const splitKey = "genforge.classicPlus.split";
+const subscribeToHydration = () => () => {};
 
-function SplitStudio({ w }: { w: StudioWorkspace }) {
-  const { projectId, projectName, tab, setTab, activeCount, assetPane, setAssetPane } = w;
-  const classic = "/p/" + (projectId ?? "none");
+function SplitStudio({ projectId, projectName }: { projectId: string | null; projectName: string }) {
+  const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const [split, setSplit] = useState(45);
   const [story, setStory] = useState<HTMLDivElement | null>(null);
-  const { setDirectorSlot } = w;
-  const storyRef = useCallback((node: HTMLDivElement | null) => {
-    setStory(node);
-    setDirectorSlot(node);
-  }, [setDirectorSlot]);
+  const w = useStudio(projectId, story);
+  const { tab, setTab, activeCount, assetPane, setAssetPane } = w;
   const main = useRef<HTMLElement>(null);
   const column = useRef<HTMLDivElement>(null);
+  const videoScroll = useRef<HTMLDivElement>(null);
   const assets = useRef<HTMLElement>(null);
   const cost = w.gallery.reduce((sum, item) =>
     sum + (item.status === "succeeded" ? item.estimate ?? 0 : 0), 0);
@@ -63,11 +60,15 @@ function SplitStudio({ w }: { w: StudioWorkspace }) {
     const panel = column.current;
     if (!panel) return;
     panel.scrollTo({ top: 0 });
+    videoScroll.current?.scrollTo({ top: 0 });
     if (panel.getBoundingClientRect().top < 0) panel.scrollIntoView({ block: "start" });
   }, [tab]);
 
   useEffect(() => {
-    if (w.banner) column.current?.scrollTo({ top: 0 });
+    if (w.banner) {
+      column.current?.scrollTo({ top: 0 });
+      videoScroll.current?.scrollTo({ top: 0 });
+    }
   }, [w.banner]);
 
   function showResults() {
@@ -82,8 +83,8 @@ function SplitStudio({ w }: { w: StudioWorkspace }) {
   return (
     <div className={s.studio}>
       <header className={s.header}>
-        <Link className={s.back} href="/classic-plus" aria-label="Back to projects"
-          onNavigate={e => w.navigate(e, "/classic-plus")}>←</Link>
+        <Link className={s.back} href="/" aria-label="Back to projects"
+          onNavigate={e => w.navigate(e, "/")}>←</Link>
         <strong className={s.brand}>GENFORGE</strong>
         <span className={s.edition}>Classic+</span>
         <ProjectName projectId={projectId} initialName={projectName} />
@@ -95,8 +96,7 @@ function SplitStudio({ w }: { w: StudioWorkspace }) {
           <span className={s.cost} title="Estimated project cost in SGD. USD × 1.3 unless the provider reports charges.">
             Est. <b>{formatSGD(cost)}</b>
           </span>
-          <SettingsMenu previewHref={"/preview/" + (projectId ?? "none")} navigate={w.navigate} />
-          <Link href={classic} prefetch={false} onNavigate={e => w.navigate(e, classic)} className={s.link}>Classic</Link>
+          <SettingsMenu navigate={w.navigate} />
         </div>
       </header>
       <main ref={main} className={s.split} style={{ "--split": split + "%" } as CSSProperties}>
@@ -107,15 +107,17 @@ function SplitStudio({ w }: { w: StudioWorkspace }) {
                 onClick={() => setTab(id)}>{label}</button>
             ))}
           </nav>
-          {w.configured === false && <Link href="/models" className={s.message}>Add a key and enable a model</Link>}
+          {w.configured === false && <Link href="/models" onNavigate={e => w.navigate(e, "/models")} className={s.message}>Add a key and enable a model</Link>}
           {w.banner && <div role="status" className={s.message}>
             {w.banner}<IconBtn title="Dismiss" onClick={w.dismissBanner}>×</IconBtn>
           </div>}
-          <div hidden={tab !== "video"}>{w.video(form => <Composer form={form} />)}</div>
-          <div hidden={tab !== "image"}>{w.image(form => <Composer form={form} />)}</div>
-          <div hidden={tab !== "characters"} className={s.extra}>{w.characters()}</div>
+          <div hidden={tab !== "video"} className={s.videoPane}>
+            {w.video(form => <Composer form={form} hydrated={hydrated} scrollRef={videoScroll} />)}
+          </div>
+          <div hidden={tab !== "image"}>{hydrated && w.image(form => <Composer form={form} />)}</div>
+          <div hidden={tab !== "characters"} className={s.extra}>{hydrated && w.characters}</div>
           <div hidden={tab !== "director"} className={s.director}>
-            {w.director(form => (
+            {hydrated && w.director(form => (
               <div>
                 {form.premise}
                 {form.cast}
@@ -125,7 +127,7 @@ function SplitStudio({ w }: { w: StudioWorkspace }) {
               </div>
             ))}
           </div>
-          <div hidden={tab !== "analytics"} className={s.extra}>{w.analytics}</div>
+          <div hidden={tab !== "analytics"} className={s.extra}>{hydrated && w.analytics}</div>
         </div>
         <div role="separator" aria-orientation="vertical" tabIndex={0} className={s.divider}
           title="Drag to resize. Double-click to reset." aria-label="Resize panels"
@@ -145,7 +147,7 @@ function SplitStudio({ w }: { w: StudioWorkspace }) {
         />
         <aside className={s.library} ref={assets}>
           {tab === "director" ? (
-            <div key="story" className={s.story} ref={storyRef} />
+            <div key="story" className={s.story} ref={setStory} />
           ) : (
             <>
               <nav className={s.panes} aria-label="Library">
@@ -163,27 +165,81 @@ function SplitStudio({ w }: { w: StudioWorkspace }) {
   );
 }
 
-function Composer({ form }: { form: VideoSections | ImageSections }) {
+function Composer({ form, hydrated = true, scrollRef }: {
+  form: VideoSections | ImageSections;
+  hydrated?: boolean;
+  scrollRef?: React.RefObject<HTMLDivElement | null>;
+}) {
   const video = "model" in form;
   const settings = useRef<HTMLDivElement>(null);
+  const details = useRef<HTMLDivElement>(null);
   const [notes, setNotes] = useState(false);
-  return (
-    <div className={s.composer} data-kind={video ? "video" : "image"}>
+  const editor = (
+    <>
       {form.undo}
       <div className={s.prompt}>{form.prompt}</div>
       <div className={s.references}>{form.references}</div>
-      {video && form.notices.length > 0 && (
-        <div className={s.message} role="status">{form.notices.join(" ")}</div>
+    </>
+  );
+  const toggleNotes = (
+    <button type="button" aria-expanded={notes} className={s.notes} onClick={() => {
+      setNotes(!notes);
+      if (!notes) requestAnimationFrame(() => {
+        if (video) details.current?.scrollIntoView({ block: "end" });
+        else settings.current?.scrollIntoView({ block: "start" });
+      });
+    }}>
+      {notes ? "Hide model notes" : "Show model notes"}
+    </button>
+  );
+  return (
+    <div className={s.composer} data-kind={video ? "video" : "image"}>
+      {video ? (
+        <div ref={scrollRef} className={s.videoScroll}>
+          <div className={s.firstView}>
+            {editor}
+            {form.notices.length > 0 && (
+              <div className={s.message} role="status">{form.notices.join(" ")}</div>
+            )}
+            <div ref={settings} className={s.primarySettings} tabIndex={-1}>
+              <Panel title="Output settings" action={hydrated && form.outputFields.notes && toggleNotes}>
+                <div className={s.settingsPair}>
+                  {hydrated && form.outputFields.model}
+                  {hydrated && form.outputFields.duration}
+                </div>
+              </Panel>
+            </div>
+          </div>
+          {hydrated && (
+            <div className={s.moreSettings} ref={details}>
+              <div className={s.settingsPair}>
+                <div className={s.settingsStack}>
+                  {form.outputFields.ratio}
+                  {form.outputFields.seed}
+                </div>
+                <div className={s.settingsStack}>
+                  {form.outputFields.lengthMode}
+                  {form.outputFields.resolution}
+                  <div className={s.toggles}>
+                    {form.outputFields.retry}
+                    {form.outputFields.audio}
+                  </div>
+                </div>
+              </div>
+              {form.outputFields.retryHint}
+              {notes && form.outputFields.notes}
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
+          {editor}
+          <div ref={settings} className={s.output} tabIndex={-1} data-notes={notes}>
+            {form.settings}
+            {toggleNotes}
+          </div>
+        </>
       )}
-      <div ref={settings} className={s.output} tabIndex={-1} data-notes={notes}>
-        {form.settings}
-        <button type="button" aria-expanded={notes} className={s.notes} onClick={() => {
-          setNotes(!notes);
-          if (!notes) requestAnimationFrame(() => settings.current?.scrollIntoView({ block: "start" }));
-        }}>
-          {notes ? "Hide model notes" : "Show model notes"}
-        </button>
-      </div>
       <div className={s.submit}>
         {form.actions}
         <button type="button" className={s.jump} title="Jump to output settings" aria-label="Output settings"

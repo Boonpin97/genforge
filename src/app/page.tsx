@@ -1,5 +1,1 @@
-import ProjectsLanding from "@/components/projects-landing";
-
-export default function Home() {
-  return <ProjectsLanding />;
-}
+export { default } from "./classic-plus/page";
